@@ -1,0 +1,21 @@
+{
+  "name": "orbital-rendezvous",
+  "version": "1.0.0",
+  "description": "远星 · 近地轨道交会飞行游戏",
+  "scripts": {
+    "test": "node --test qa/physics.test.js",
+    "build": "node build.mjs",
+    "test:browser": "node qa/flight.mjs",
+    "build:mini": "node build.mjs && node qa/pack.mjs"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.27.2",
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  },
+  "private": true
+}

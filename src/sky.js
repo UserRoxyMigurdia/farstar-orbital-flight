@@ -1,0 +1,256 @@
+import * as T from 'three'
+import {earthRadius,radial,axis,up,rate,holeOrbit,portalRadius,gateCenter} from './flight.js'
+import {lensing,turbulence} from './lensing.js'
+import {densityVolume} from './abyss.js'
+import day from '../assets/day.jpg'
+import clouds from '../assets/cloud.jpg'
+import night from '../assets/night.jpg'
+import moon from '../assets/moon.jpg'
+import stars from '../assets/stars.jpg'
+
+const V=(...a)=>new T.Vector3(...a)
+const sun0=V(-1.161,.046,-1).normalize()
+const moon0=V(.298,.019,-1).normalize()
+const skyFrag=/*glsl*/`
+varying vec2 coords;
+uniform sampler2D earthDay, earthNight, cloudMap, moonMap, starMap;
+uniform vec3 toSun, toMoon, radial;
+uniform vec3 passes[2];
+uniform mat3 earthRotation, toSpace, cameraRotation;
+uniform vec2 frame;
+uniform float clock;
+vec2 spherical(vec3 v){
+ return vec2(atan(v.z,v.x)*.15915494+.5,asin(clamp(v.y,-1.,1.))*.31830989+.5);
+}
+float hash(vec2 p) {
+ vec3 v=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
+ v+=dot(v,v.yzx+19.19);
+ return fract((v.x+v.y)*v.z);
+}
+float noise(vec2 p){
+ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+}
+vec3 stellar(vec2 co,float count,float threshold,float scale){
+ vec2 uv=co*count, id=floor(uv);
+ vec2 p=fract(uv)-.12-.76*vec2(hash(id+5.3),hash(id-7.1));
+ float b=hash(id),t=hash(id+4.4);
+ float val=smoothstep(threshold,1.,b);
+ vec3 col=mix(vec3(.61,.77,1.),vec3(1.,.86,.69),t);
+ float d=dot(p,p)*scale;
+ return (exp(-d)+.089*exp(-.068*d))*val*col;
+}
+vec3 space(vec3 rd) {
+ vec3 dir=toSpace*rd;
+ vec3 gal=mat3(.81,.49,.33,-.55,.82,.13,-.21,-.28,.94)*dir;
+ vec2 skyUV=spherical(normalize(gal));
+ vec3 nebula=texture2D(starMap,skyUV).rgb;
+ vec3 bg=vec3(.005,.011,.022)+pow(nebula,vec3(1.26))*vec3(.25,.26,.28);
+ vec2 s=vec2(skyUV.x*2.,skyUV.y);
+ bg+=stellar(s,320.,.91,250.)*.24+stellar(s,510.,.83,145.)*.104+stellar(s,110.,.946,890.)*.47;
+ // Sunlight caught by two distant spacecraft. Unit angular directions are
+ // updated in the local orbital frame; the background stars remain inertial.
+ for(int i=0;i<2;i++){
+   vec3 delta=rd-passes[i];
+   float d2=dot(delta,delta);
+   if(d2<.00024){
+     float incidence=sin(clock*(i==0?.133:.085)+float(i)*2.9);
+     float glint=pow(max(0.,incidence),38.);
+     float radiance=(.34+.61*glint)*smoothstep(-.34,-.24,dot(normalize(radial),toSun));
+     bg+=vec3(.92,.96,1.)*radiance*(exp(-d2*940000.)+.084*glint*exp(-d2*46000.));
+   }
+ }
+ float md=dot(rd,toMoon);
+ if(md>.9989){
+   vec3 p=rd*md-toMoon;
+   float z=.006*.006-dot(p,p);
+   float alpha=smoothstep(-.000006,.000006,z);
+   vec3 n=normalize(p-rd*sqrt(max(z,0.)));
+   float l=dot(n,toSun);
+   float m=texture2D(moonMap,spherical(n.zxy)).r;
+   vec3 moonColor=vec3(.026,.033,.044)+vec3(.1,.13,.17)*m
+    +vec3(1.,.957,.88)*m*1.74*pow(max(0.,l),.52);
+   bg=mix(bg,moonColor,alpha);
+ }
+ return bg;
+}
+vec3 earth(vec3 n,float mu,float sunDot,float fresnel,vec3 cloudN){
+ vec3 g=earthRotation*n;
+ vec3 sun=earthRotation*toSun;
+ vec2 uv=spherical(g);
+ // High clouds use their own shell intersection for parallax. The lower
+ // cloud shadows move with the same wind and are projected toward the sun.
+ vec2 wind=clock*vec2(.00000079+.00000057*sin(g.y*27.),.00000014);
+ vec2 cloudUV=spherical(earthRotation*cloudN)+wind;
+ vec2 offset=spherical(normalize(g+.0013*sun))-uv;
+ float high=texture2D(cloudMap,cloudUV).r;
+ float low=texture2D(cloudMap,uv+wind+offset/max(.18,sunDot)).r;
+ float edge=high-texture2D(cloudMap,cloudUV+offset).r;
+ vec3 terrain=texture2D(earthDay,uv).rgb;
+ float ocean=smoothstep(.018,.085,terrain.b-terrain.r);
+ terrain=mix(terrain*vec3(.93,.98,1.07),vec3(.025,.113,.215)+terrain*.44,ocean);
+ vec3 cities=texture2D(earthNight,uv).rgb;
+ float cirrus=texture2D(cloudMap,cloudUV*5.+.17+wind*2.).r;
+ float wisps=texture2D(cloudMap,cloudUV*18.+.5-wind*5.).r;
+ vec2 q=cloudUV*vec2(9800.,7200.);
+ vec2 curl=vec2(noise(q*.073),noise(q*.089+.76));
+ float fractal=.58*noise(q+curl*3.)+.3*noise(q*2.63+curl*8.)+.12*noise(q*6.1);
+ high=clamp(high*(.38+.71*cirrus+.95*wisps+.91*fractal)+pow(cirrus,1.72)*.34,0.,1.);
+ float dif=max(0.,sunDot);
+ float lit=smoothstep(-.10,.16,sunDot);
+ float golden=exp(-abs(sunDot)*10.);
+ vec3 sunTint=mix(vec3(.98,.99,1.),vec3(1.2,.62,.315),golden);
+ vec3 direct=(.56+sqrt(dif)*.8)*sunTint*lit;
+ vec3 bounce=vec3(.079,.122,.182)+lit*vec3(.02,.06,.12);
+ float highlight=pow(max(0.,fresnel),90.)*ocean;
+ vec3 base=terrain*(bounce+direct*(1.-low*.66));
+ base+=highlight*sunTint*lit*1.24;
+ vec2 block=uv*vec2(41000.,23700.);
+ float urban=noise(block*.36)*.42+.58*noise(block);
+ float city=smoothstep(.36,.88,urban);
+ base+=vec3(1.41,.962,.68)*cities*(.24+2.8*city*city)*pow(1.-lit,2.)*(1.-high*.76);
+ vec3 vapour=(.89+clamp(edge,-.32,.27)+.36*(wisps-.18)+.22*(fractal-.5))*(direct+bounce);
+ vec3 result=mix(base,vapour,high*.94);
+ float grazing=pow(clamp(1.-mu,0.,1.),3.);
+ vec3 haze=mix(vec3(.01,.076,.215),vec3(.067,.311,.681),lit);
+ result=mix(result,haze*1.16+lit*vec3(.24,.215,.139),grazing*.77);
+ result+=haze*(.088+grazing*.31);
+ result+=vec3(.205,.32,.41)*pow(1.-mu,9.)*(.38+.78*lit);
+ return result;
+}
+// Sample the sparse emission layer at 98–182 km. Along a given field line
+// the green edge sits below the dim upper red fringe, with no surface glow.
+vec3 airglow(vec3 rd,float b,float disc){
+ if(b>=0.||disc<-.058)return vec3(0.);
+ vec3 p=radial+rd*(-b-sqrt(max(0.,disc+.039)));
+ float night=1.-smoothstep(-.157,-.026,dot(p,toSun));
+ if(night<.005||abs((earthRotation*p).y)<.824)return vec3(0.);
+ vec3 glow=vec3(0.);
+ for(int j=0;j<16;j++){
+   float h=float(j)/15.;
+   float delta=disc+.031+.026*h;
+   vec3 v=earthRotation*(radial+rd*(-b-sqrt(max(0.,delta))))*inversesqrt(1.031+.026*h);
+   float a=atan(v.z,v.x);
+   float phase=a*8.+clock*.026;
+   float fold=.0075*sin(phase)+.0028*sin(a*51.+clock*.052)+.00081*sin(a*158.-clock*.096);
+   float lat=abs(v.y)-.893+fold;
+   float density=exp(-lat*lat*110000.)+.36*exp(-pow(abs(lat+.007)*371.,2.));
+   float rays=.27+.73*noise(vec2(a*144.+clock*.19,clock*.054));
+   vec3 tint=mix(vec3(.046,.68,.394),vec3(.194,.063,.124),smoothstep(.12,.87,h));
+   glow+=tint*density*rays*exp(-h*1.8)*smoothstep(0.,.01,delta)*smoothstep(0.,.12,h);
+ }
+ return glow*night*.116;
+}
+vec3 earthSky(vec3 rd){
+ float b=dot(radial,rd);
+ float h=dot(radial,radial)-1.;
+ float disc=b*b-h;
+ float altitude=-b-sqrt(h);
+ float size=dot(rd,toSun);
+ float r=length(rd-toSun);
+ vec3 rgb;
+ float visible=1.;
+ if(altitude>0.){
+    vec3 n=normalize(radial+rd*(-b-sqrt(max(0.,disc))));
+    vec3 cloudN=normalize(radial+rd*(-b-sqrt(max(0.,disc+.00314))));
+    rgb=earth(n,clamp(-dot(n,rd),0.,1.),dot(n,toSun),dot(reflect(rd,n),toSun),cloudN);
+    visible=0.;
+ }else{
+    rgb=space(rd);
+ }
+ float lit=smoothstep(-.19,.23,dot(normalize(radial+rd*sqrt(h)),toSun));
+ float above=min(0.,altitude);
+ float atm=exp(above*72.);
+ float rim=exp(-abs(altitude)*420.);
+ vec3 skyTint=mix(vec3(.008,.093,.338),vec3(.094,.421,.97),lit);
+ if(altitude<=0.)rgb=rgb*(1.-atm*.84)+skyTint*(atm+.14*exp(above*22.));
+ rgb+=vec3(.31,.55,.85)*rim*(.51+.26*lit);
+ rgb+=vec3(1.,.56,.23)*exp(-abs(altitude)*49.)*exp(-r*3.)*.79;
+ rgb+=airglow(rd,b,disc);
+ // Forward scattering and solar disk, expressed in angular units.
+ vec3 local=(rd-toSun)*cameraRotation;
+ float ang=atan(local.y,local.x);
+ float streaks=pow(abs(cos(ang*3.+.7)),84.)*.57+pow(abs(cos(ang*5.-.8)),180.)*.3;
+ vec3 glow=vec3(1.,.824,.602)*.064*exp(-r*3.7)/(r+.064)
+         +vec3(1.,.635,.33)*.94*exp(-r*39.)
+         +vec3(1.,.97,.92)*1.7*exp(-r*112.)
+         +vec3(1.,.905,.794)*(streaks*.24*exp(-r*20.)+.051*exp(-abs(local.y)*760.-r*4.));
+ glow+=vec3(2.)*(1.-smoothstep(.006,.0075,r));
+ rgb+=glow*visible*smoothstep(-.345,-.323,dot(normalize(radial),toSun))*smoothstep(.6,.96,size);
+ return rgb;
+}
+`+lensing
+export async function makeSky(scene,renderer,stationTexture){
+  const loader=new T.TextureLoader()
+  const grain=new T.DataTexture(turbulence(),1024,1024,T.RedFormat)
+  grain.wrapS=grain.wrapT=T.RepeatWrapping
+  grain.minFilter=T.LinearMipmapLinearFilter;grain.magFilter=T.LinearFilter
+  grain.generateMipmaps=true;grain.needsUpdate=true
+  const textures=await Promise.all([day,night,clouds,moon,stars].map(async url=>{
+    const t=await loader.loadAsync(url)
+    const limit=Math.min(renderer.capabilities.maxTextureSize,matchMedia('(pointer: coarse)').matches?4096:8192)
+    if(t.image.width>limit){
+      const copy=document.createElement('canvas')
+      copy.width=limit;copy.height=limit/2
+      copy.getContext('2d').drawImage(t.image,0,0,copy.width,copy.height)
+      t.image=copy
+    }
+    t.wrapS=T.RepeatWrapping
+    t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
+    return t
+  }))
+  const u={}
+  u.stationTexture={value:stationTexture}
+  u.densityMap={value:densityVolume()}
+  u.passes={value:[V(),V()]}
+  for(const [k,val] of Object.entries({gatePos:V(),gateNormal:V(),gateRight:V(),gateUp:V(),orbitRadius:holeOrbit,
+    deep:0,animation:0,gateRadius:portalRadius,phase:-1,homeward:gateCenter.clone().normalize().negate(),aperture:0,eddies:grain}))u[k]={value:val}
+  ;['earthDay','earthNight','cloudMap','moonMap','starMap'].forEach((k,i)=>u[k]={value:textures[i]})
+  for(const [key,v] of Object.entries({toSun:sun0.clone(),toMoon:moon0.clone(),radial:radial.clone(),earthRotation:new T.Matrix3(),toSpace:new T.Matrix3(),cameraRotation:new T.Matrix3(),frame:new T.Vector2(),clock:0})) u[key]={value:v}
+  const surface=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    uniforms:u,depthWrite:false,depthTest:false,toneMapped:true,
+    vertexShader:'varying vec2 coords;void main(){coords=position.xy;gl_Position=vec4(position.xy,1.,1.);}',
+    fragmentShader:skyFrag
+  }))
+  surface.frustumCulled=false
+  surface.renderOrder=-1000
+  scene.add(surface)
+  // Write the physical depth of the aperture on top of the sky pass. Objects
+  // between the viewer and the aperture stay visible, those beyond it do not.
+  const mask=new T.Mesh(new T.CircleGeometry(portalRadius,192),
+    new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false}))
+  mask.renderOrder=-999
+  const forward=V(0,0,1)
+  scene.add(mask)
+  const m=new T.Matrix4()
+  // Align the orbital ground track with a mid-latitude region of Earth.
+  const mapFrame=new T.Matrix4().makeRotationFromEuler(new T.Euler(.6,.15,.25,'YXZ'))
+  return (camera,flight,timeVisual)=>{
+    const time=flight.orbitTime
+    camera.updateMatrixWorld()
+    const size=Math.tan(camera.fov*Math.PI/360)
+    u.frame.value.set(size*camera.aspect,size)
+    u.clock.value=time
+    u.animation.value=timeVisual
+    u.deep.value=flight.deep?1:0
+    u.phase.value=flight.passageTime
+    u.aperture.value=flight.field
+    mask.position.copy(flight.gate).sub(flight.p)
+    mask.visible=flight.field<.74&&flight.arrival===0
+    mask.quaternion.setFromUnitVectors(forward,flight.normal)
+    u.gatePos.value.copy(mask.position).sub(camera.position)
+    u.gateNormal.value.copy(flight.normal)
+    u.gateRight.value.crossVectors(V(0,1,0),flight.normal).normalize()
+    u.gateUp.value.crossVectors(flight.normal,u.gateRight.value)
+    u.toSun.value.copy(sun0).applyAxisAngle(axis,-rate*time)
+    u.toMoon.value.copy(moon0).applyAxisAngle(axis,-rate*time)
+    u.passes.value[0].set(-.39,.164,-1).normalize().applyAxisAngle(up,-.0116*time)
+    u.passes.value[1].set(.237,-.092,-1).normalize().applyAxisAngle(axis,.0058*time)
+    u.cameraRotation.value.setFromMatrix4(camera.matrixWorld)
+    u.toSpace.value.setFromMatrix4(m.makeRotationAxis(axis,rate*time))
+
+    u.earthRotation.value.setFromMatrix4(m.premultiply(mapFrame).premultiply(new T.Matrix4().makeRotationY(.00007292*time)))
+    u.radial.value.copy(radial).add(flight.p).add(camera.position).multiplyScalar(1/earthRadius)
+    return u.toSun.value
+  }
+}

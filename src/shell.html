@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#050b13">
+<title>远星 · 轨道交会</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+
+<canvas id="world" aria-label="远星七号与天枢空间站的轨道交会"></canvas>
+<div id="shade"></div>
+<div id="hud">
+  <section id="telemetry" aria-label="交会遥测">
+    <div id="alert" role="status" hidden></div>
+    <div id="mode" hidden>自动交会</div>
+    <div><span id="reference">天枢站距</span><b id="distance">1500.0</b><small>m</small></div>
+    <div><span>相对速度</span><b id="velocity">0.00</b><small>m/s</small></div>
+    <div><span>接近速率</span><b id="closure">+0.00</b><small>m/s</small></div>
+    <div><span>推进剂</span><b id="fuel">100.0</b><small>%</small></div>
+  </section>
+  <canvas id="guidance" aria-label="对接相机引导线"></canvas>
+  <div id="touch">
+    <button id="hold" aria-label="飞行菜单">Ⅱ</button>
+    <button id="touchGate">星门</button>
+    <button id="touchCamera">相机</button>
+    <div id="pad" role="group" aria-label="平移和转向">
+      <button data-key="KeyE" data-turn="ArrowUp" data-label="抬头">上升</button>
+      <button data-key="KeyA" data-turn="ArrowLeft" data-label="左转">左移</button>
+      <button id="padMode" aria-label="切换平移与转向" aria-pressed="false">切换</button>
+      <button data-key="KeyD" data-turn="ArrowRight" data-label="右转">右移</button>
+      <button data-key="KeyQ" data-turn="ArrowDown" data-label="低头">下降</button>
+    </div>
+    <div id="throttle" role="group" aria-label="推力控制">
+      <button data-key="KeyW">推进</button><button data-key="KeyS">反推</button>
+      <button data-key="KeyZ">微调</button><button data-key="ShiftLeft">加力</button>
+      <button data-key="Space">制动</button><button id="touchPilot">自动</button>
+    </div>
+  </div>
+</div>
+<div id="veil" hidden>
+  <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+    <button id="closeBtn" aria-label="关闭">×</button>
+    <div id="eyebrow">ORBITAL &nbsp; / &nbsp; 07</div>
+    <h1 id="panelTitle"></h1>
+    <p id="brief"></p>
+    <div id="guide">
+      <div><span>星门跃迁 / 返航</span><kbd>G</kbd></div>
+      <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
+      <div><span>左右平移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
+      <div><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
+      <div><span>六向加力</span><span>按住 <kbd>Shift</kbd></span></div>
+      <div><span>推进 / 转向微调</span><span>按住 <kbd>Z</kbd></span></div>
+      <div><span>相对制动</span><kbd>Space</kbd></div>
+      <div><span>自动交会</span><kbd>F</kbd></div>
+      <div><span>偏航 / 俯仰</span><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span></div>
+      <div><span>环绕视角</span><span>左键或右键拖动</span></div>
+      <div><span>缩放 / 复位</span><span>滚轮 / 双击画面</span></div>
+      <div><span>切换相机</span><kbd>C</kbd></div>
+      <div><span>显隐遥测</span><kbd>H</kbd></div>
+      <div><span>暂停 / 继续</span><kbd>Esc</kbd></div>
+      <div><span>重新开始</span><kbd>R</kbd></div>
+      <div><span>操作指南</span><kbd>I</kbd></div>
+      <div><span>舱内音效</span><kbd>M</kbd></div>
+    </div>
+    <div id="stats"></div>
+    <div id="actions">
+      <button id="resume" class="primary">继续飞行</button>
+      <button id="route">跃迁至黑洞</button>
+      <button id="again">重新开始</button>
+      <button id="instructions">操作指南</button>
+      <button id="sound">关闭音效</button>
+    </div>
+    <div id="credits" hidden>天体贴图由 <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Solar System Scope</a> 提供，采用 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> 许可。<br>游戏实时调整了贴图的色彩与光照。</div>
+  </section>
+</div>
+<div id="splash"><div id="loadBar"></div><span>正在初始化飞行系统</span></div>
+<script>/*CODE*/</script>
+</body>
+</html>

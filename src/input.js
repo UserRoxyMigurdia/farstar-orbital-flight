@@ -1,0 +1,104 @@
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
+
+// Keep each finger and the keyboard independent. A release only clears the
+// command if no other input source is still holding it.
+export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump,external,resetView}){
+  const {view}=world
+  const held=new Map(),pointers=new Map()
+  const buttons=[...document.querySelectorAll('#touch [data-key]')]
+  const pad=document.getElementById('pad'),toggle=document.getElementById('padMode')
+  let turning=false
+  const command=el=>turning&&el.dataset.turn||el.dataset.key
+  const labels=buttons.filter(el=>el.dataset.turn).map(el=>[el,el.textContent])
+  function hold(source,codes){
+    if(codes)held.set(source,codes)
+    else held.delete(source)
+    const active=new Set([...held.values()].flat())
+    for(const code of keys)if(!active.has(code))keys.delete(code)
+    for(const code of active)if(!keys.has(code))press(code)
+    for(const el of buttons)el.classList.toggle('active',keys.has(command(el)))
+  }
+  function clear(){
+    pointers.clear();held.clear();keys.clear()
+    canvas.style.cursor=''
+    for(const el of buttons)el.classList.remove('active')
+  }
+  toggle.addEventListener('click',()=>{
+    if(paused())return
+    // Switching modes with another thumb held must not start an unwanted burn.
+    for(const [id,codes] of held)if(typeof id==='number'&&codes.some(c=>labels.some(([el])=>command(el)===c)))hold(id)
+    turning=!turning
+    for(const [el,label] of labels)el.textContent=turning?el.dataset.label:label
+    toggle.setAttribute('aria-pressed',String(turning))
+    toggle.blur()
+  })
+  for(const el of buttons){
+    el.addEventListener('pointerdown',e=>{
+      if(paused()||e.button!==0)return
+      e.preventDefault()
+      unlock()
+      el.setPointerCapture(e.pointerId)
+      hold(e.pointerId,[command(el)])
+    })
+    if(el.dataset.turn)el.addEventListener('pointermove',e=>{
+      if(!held.has(e.pointerId)||paused())return
+      // A single thumb can steer diagonally. The other thumb remains free
+      // to operate the main engine or reverse jets at the same time.
+      const b=pad.getBoundingClientRect()
+      const dx=(e.clientX-b.left)/b.width-.5,dy=(e.clientY-b.top)/b.height-.5
+      const codes=[]
+      if(Math.abs(dx)>.15)codes.push(turning?(dx<0?'ArrowLeft':'ArrowRight'):(dx<0?'KeyA':'KeyD'))
+      if(Math.abs(dy)>.15)codes.push(turning?(dy<0?'ArrowUp':'ArrowDown'):(dy<0?'KeyE':'KeyQ'))
+      // Keep tracking this pointer even if it passes through the neutral zone.
+      hold(e.pointerId,codes)
+    })
+    for(const event of ['pointerup','pointercancel','lostpointercapture']){
+      el.addEventListener(event,e=>{if(held.has(e.pointerId))hold(e.pointerId)})
+    }
+  }
+  const zoom=ratio=>{external();view.zoom=clamp(view.zoom*ratio,.61,2.7)}
+  canvas.addEventListener('contextmenu',e=>e.preventDefault())
+  canvas.addEventListener('pointerdown',e=>{
+    if(paused()||pointers.size>=2)return
+    unlock()
+    canvas.setPointerCapture(e.pointerId)
+    const x=e.clientX,y=e.clientY
+    const gate=!pointers.size&&e.button===0&&canJump()&&world.pointsAtGate(x,y)
+    for(const other of pointers.values())other.gate=false
+    pointers.set(e.pointerId,{x,y,gate})
+  })
+  canvas.addEventListener('pointermove',e=>{
+    const point=pointers.get(e.pointerId)
+    if(!point){
+      if(!pointers.size&&e.pointerType==='mouse'){
+        canvas.style.cursor=!paused()&&canJump()&&world.pointsAtGate(e.clientX,e.clientY)?'pointer':''
+      }
+      return
+    }
+    const dx=e.clientX-point.x,dy=e.clientY-point.y
+    if(paused()||(!dx&&!dy)||(point.gate&&Math.hypot(dx,dy)<6))return
+    point.gate=false
+    if(pointers.size===2){
+      const other=[...pointers.values()].find(p=>p!==point)
+      const before=Math.hypot(point.x-other.x,point.y-other.y)
+      const after=Math.hypot(e.clientX-other.x,e.clientY-other.y)
+      if(before>4&&after>4)zoom(before/after)
+    }else{
+      external()
+      view.yaw-=dx*.006
+      view.pitch=clamp(view.pitch+dy*.006,-1.25,1.52)
+    }
+    point.x=e.clientX;point.y=e.clientY
+  })
+  canvas.addEventListener('pointerup',e=>{
+    const point=pointers.get(e.pointerId)
+    pointers.delete(e.pointerId)
+    if(!paused()&&point?.gate&&canJump()&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<6)jump()
+  })
+  for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>pointers.delete(e.pointerId))
+  canvas.addEventListener('dblclick',()=>{if(!paused()&&canJump())resetView()})
+  canvas.addEventListener('wheel',e=>{
+    if(!paused()&&!view.first)zoom(Math.exp(e.deltaY*.00085))
+  },{passive:true})
+  return {clear,down:code=>hold(code,[code]),up:code=>{if(held.has(code))hold(code)}}
+}

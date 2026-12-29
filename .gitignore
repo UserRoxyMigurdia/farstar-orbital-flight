@@ -1,0 +1,9 @@
+node_modules/
+qa/*.png
+qa/*.jpg
+qa/*.mp4
+dist/
+*.zip
+.env*
+*.log
+orbit.mp4
