@@ -2,7 +2,7 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
 
 // Keep each finger and the keyboard independent. A release only clears the
 // command if no other input source is still holding it.
-export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump,external,resetView}){
+export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump,inspect,external,resetView}){
   const {view}=world
   const held=new Map(),pointers=new Map()
   const buttons=[...document.querySelectorAll('#touch [data-key]')]
@@ -57,27 +57,28 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
     }
   }
   const zoom=ratio=>{external();view.zoom=clamp(view.zoom*ratio,.61,2.7)}
+  const pick=(x,y)=>world.pickContact(x,y)||(world.pointsAtGate(x,y)?'gate':0)
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('pointerdown',e=>{
     if(paused()||pointers.size>=2)return
     unlock()
     canvas.setPointerCapture(e.pointerId)
     const x=e.clientX,y=e.clientY
-    const gate=!pointers.size&&e.button===0&&canJump()&&world.pointsAtGate(x,y)
-    for(const other of pointers.values())other.gate=false
-    pointers.set(e.pointerId,{x,y,gate})
+    const selected=!pointers.size&&e.button===0&&canJump()&&pick(x,y)
+    for(const other of pointers.values())other.selected=0
+    pointers.set(e.pointerId,{x,y,selected})
   })
   canvas.addEventListener('pointermove',e=>{
     const point=pointers.get(e.pointerId)
     if(!point){
       if(!pointers.size&&e.pointerType==='mouse'){
-        canvas.style.cursor=!paused()&&canJump()&&world.pointsAtGate(e.clientX,e.clientY)?'pointer':''
+        canvas.style.cursor=!paused()&&canJump()&&pick(e.clientX,e.clientY)?'pointer':''
       }
       return
     }
     const dx=e.clientX-point.x,dy=e.clientY-point.y
-    if(paused()||(!dx&&!dy)||(point.gate&&Math.hypot(dx,dy)<6))return
-    point.gate=false
+    if(paused()||(!dx&&!dy)||(point.selected&&Math.hypot(dx,dy)<6))return
+    point.selected=0
     if(pointers.size===2){
       const other=[...pointers.values()].find(p=>p!==point)
       const before=Math.hypot(point.x-other.x,point.y-other.y)
@@ -93,7 +94,10 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
   canvas.addEventListener('pointerup',e=>{
     const point=pointers.get(e.pointerId)
     pointers.delete(e.pointerId)
-    if(!paused()&&point?.gate&&canJump()&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<6)jump()
+    if(!paused()&&point?.selected&&canJump()&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<6){
+      if(point.selected==='gate')jump()
+      else inspect(point.selected)
+    }
   })
   for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>pointers.delete(e.pointerId))
   canvas.addEventListener('dblclick',()=>{if(!paused()&&canJump())resetView()})

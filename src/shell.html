@@ -13,6 +13,16 @@
 <div id="shade"></div>
 <div id="hud">
   <section id="telemetry" aria-label="交会遥测">
+    <aside id="recorder" hidden>
+      <small>YX-04　/　末条记录　　03:17:42</small>
+      已确认目标静止，准备出舱检查。
+    </aside>
+    <nav id="sites" hidden aria-label="黑洞轨道目标">
+      <button data-site="1"><i>1</i>中继台</button>
+      <button data-site="2"><i>2</i>天线轴线</button>
+      <button data-site="3"><i>3</i>远星 04</button>
+    </nav>
+    <div id="signal" hidden></div>
     <div id="alert" role="status" hidden></div>
     <div id="mode" hidden>自动交会</div>
     <div><span id="reference">天枢站距</span><b id="distance">1500.0</b><small>m</small></div>
@@ -45,8 +55,10 @@
     <div id="eyebrow">ORBITAL &nbsp; / &nbsp; 07</div>
     <h1 id="panelTitle"></h1>
     <p id="brief"></p>
+    <div id="archive" hidden></div>
     <div id="guide">
       <div><span>星门跃迁 / 返航</span><kbd>G</kbd></div>
+      <div><span>黑洞轨道调查</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
       <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
       <div><span>左右平移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
       <div><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>

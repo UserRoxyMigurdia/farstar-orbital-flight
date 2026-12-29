@@ -1,4 +1,5 @@
 import {Vector3, Quaternion, Euler} from 'three'
+import {Survey,sites} from './survey.js'
 const V=(...args)=>new Vector3(...args)
 export const earthRadius=6371000, mu=3.986004418e14, radius=earthRadius+420000
 export const up=V(.245,.962,.039).normalize(), radial=up.clone().multiplyScalar(radius)
@@ -98,6 +99,7 @@ export class Flight{
     this.stage=null
     this.arrival=0
     this.field=0
+    this.survey=new Survey()
   }
   get gate(){return this.deep?zero:gateCenter}
   get normal(){return this.deep?exitAxis:gateAxis}
@@ -106,8 +108,9 @@ export class Flight{
   get passageTime(){
     return this.arrival>0?(1-this.arrival)*passageSeconds:(this.field-1)*.72
   }
-  get trackingGate(){return this.jumping||this.deep}
-  get target(){return this.trackingGate?this.gate:zero}
+  get trackingGate(){return this.jumping||(this.deep&&!this.survey.id)}
+  get target(){return this.survey.object||(this.trackingGate?this.gate:zero)}
+  get timeScale(){return this.jumping?3.5:this.survey.id&&this.auto?2.5:this.survey.scale}
   get distance(){return this.p.distanceTo(this.target)}
   get fuelPercent(){return 100*this.fuel/initialFuel}
   get speed(){return this.v.length()}
@@ -125,6 +128,19 @@ export class Flight{
   disengage(){
     this.auto=this.jumping=false
     this.stage=null
+    this.survey.cancel()
+  }
+  inspect(id){
+    if(!this.deep||this.jumping||this.arrival||this.result||!sites[id])return
+    const s=this.survey
+    if(id===s.id&&s.hold&&id!==3){
+      if(s.until>6&&s.phase>4)s.wait=!s.wait
+      return
+    }
+    this.disengage()
+    s.id=id
+    s.plan(this,s.point)
+    this.started=this.auto=this.assisted=true
   }
   engage(){
     if(this.deep){this.jump();return}
@@ -137,12 +153,14 @@ export class Flight{
   jump(){
     if(this.jumping){this.disengage();return}
     this.disengage()
+    this.survey.clear()
     this.started=this.auto=this.jumping=this.assisted=true
     const local=this.p.clone().sub(this.gate),normal=this.normal
     const side=local.dot(normal)
     if(Math.abs(side)<local.length()*.78 || local.length()<90){
       this.stage=this.gate.clone().addScaledVector(normal,side<0?-285:285)
     }
+    if(this.deep&&this.p.z< -430)this.survey.plan(this,this.stage||this.gate)
   }
   cross(){
     const speed=Math.min(16,this.speed)
@@ -156,6 +174,7 @@ export class Flight{
     }
     this.deep=!this.deep
     this.disengage()
+    this.survey.clear()
     this.transits++
     this.arrival=1
     this.field=0
@@ -183,11 +202,18 @@ export class Flight{
     const throttle=fine?.15:1
     if(dx||dy||dz||turn||rise||k('Space')) this.disengage()
     if(this.stage&&this.p.distanceTo(this.stage)<18&&this.speed<12)this.stage=null
-    const offset=this.p.clone().sub(this.stage||this.target)
+    const s=this.survey
+    if(s.via.length&&this.p.distanceTo(s.via[0])<3&&this.speed<5)s.via.shift()
+    const offset=this.p.clone().sub(s.via[0]||this.stage||s.point||this.target)
     const d=offset.length()
     if(this.auto){
-      this.aimYaw=Math.atan2(offset.x,offset.z)
-      this.aimPitch=-Math.asin(clamp(offset.y/Math.max(.01,d),-.999,.999))
+      const aim=s.id?s.look(this.p):offset.clone().normalize().negate()
+      this.aimYaw=Math.atan2(-aim.x,-aim.z)
+      this.aimPitch=Math.asin(clamp(aim.y,-.999,.999))
+      if(s.id&&!s.via.length&&d<.08&&this.speed<.1){
+        this.auto=false
+        s.hold=true
+      }
     }else if(turn||rise)this.steer(turn*.96*dt*throttle,rise*.8*dt*throttle)
     // Damped attitude controller (RCS). Translational inertia has no passive drag.
     const track=(i,err,limit)=>{
@@ -203,12 +229,14 @@ export class Flight{
     const gravity=acceleration(this.p,this.v)
     const force=V()
     const mass=dryMass+this.fuel
-    if(this.auto || k('Space')){
+    const controlled=this.auto||s.hold||k('Space')
+    if(controlled){
       const target=V()
       if(this.auto){
         // Begin braking with margin for controller response. Approach the capture point slowly.
         const gap=Math.max(0,d-9)
-        const desired=this.stage?Math.min(100,Math.sqrt(d*10),d*.49):
+        const desired=s.id||s.via.length?Math.min(58,Math.sqrt(d*9),d*1.04):
+          this.stage?Math.min(100,Math.sqrt(d*10),d*.49):
           this.jumping?Math.min(124,Math.sqrt(32**2+10*d)):Math.min(86,Math.sqrt(gap*11),gap*.113)
         target.copy(offset).multiplyScalar(-desired/Math.max(.1,d))
       }
@@ -225,7 +253,7 @@ export class Flight{
     // Account for each firing bank, including combined translations, instead
     // of treating diagonal burns as one steerable nozzle.
     const local=force.clone().applyQuaternion(this.q.clone().invert())
-    const flow=(this.auto||k('Space'))?force.length():local.manhattanLength()
+    const flow=controlled?force.length():local.manhattanLength()
     const scale=flow>0?Math.min(1,this.fuel*exhaustSpeed/(flow*dt)):1
     force.multiplyScalar(scale)
     const spent=scale*flow*dt/exhaustSpeed
@@ -254,7 +282,9 @@ export class Flight{
     if(rho<portalRadius-11&&((axial>0&&z<=0)||(axial<0&&z>=0))){
       this.cross();return
     }
-    if(Math.abs(z)<22 && rho>=portalRadius-11 && rho<155)this.result='gateImpact'
+    if(this.deep&&!this.arrival)s.tick(this,dt)
+    if(this.deep&&s.impact(this.p))this.result='contactImpact'
+    else if(Math.abs(z)<22 && rho>=portalRadius-11 && rho<155)this.result='gateImpact'
     else if(!this.deep&&this.p.length()<=30 && this.speed<=3)this.result='docked'
     else if(!this.deep&&(this.p.length()<12 || stationImpact(this.p,this.orbitTime)))this.result='impact'
     else if(this.fuel<.001)this.result='fuel'

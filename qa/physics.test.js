@@ -204,3 +204,73 @@ test('simultaneous jets spend propellant per bank without turning the ship',()=>
   run(f,.1,'ArrowLeft','KeyZ')
   assert.ok(Math.abs(f.aimYaw-.0144)<1e-6)
 })
+
+function flyUntil(f,done){
+  const keys=new Set()
+  for(let n=0;n<60/stepSize&&!f.result&&!done();n++)f.advance(keys)
+  assert.equal(f.result,'')
+  assert.ok(done(),'guidance timed out')
+}
+function observationOrbit(){
+  const f=launch()
+  f.jump()
+  flyUntil(f,()=>f.deep&&!f.arrival)
+  return f
+}
+function visit(f,id){
+  f.inspect(id)
+  assert.ok(f.auto&&f.survey.id===id)
+  flyUntil(f,()=>f.survey.hold)
+  assert.ok(f.speed<.1&&f.p.distanceTo(f.survey.point)<.1)
+}
+test('each survey site is reachable from the gate and supports a guided return',()=>{
+  for(const id of [1,2,3]){
+    const f=observationOrbit()
+    visit(f,id)
+    if(id===3)run(f,3)
+    f.jump()
+    flyUntil(f,()=>!f.deep&&!f.arrival)
+    assert.equal(f.transits,2)
+    assert.equal(f.survey.id,0)
+    assert.equal(f.survey.ready,id===3)
+  }
+})
+test('47 s relay acknowledgements fail on the antenna axis and recover off axis',()=>{
+  const f=observationOrbit(),s=f.survey
+  let previous
+  for(const id of [1,2,1]){
+    visit(f,id)
+    assert.equal(s.blocked,id===2)
+    run(f,s.until+2.5)
+    assert.equal(s.returned,null)
+    run(f,.2)
+    assert.equal(s.returned,id!==2)
+    if(previous)assert.ok(Math.abs(s.elapsed-previous-47)<stepSize)
+    previous=s.elapsed
+  }
+})
+test('manual thrust interrupts the 04 optical transfer and restart erases recovered data',()=>{
+  const f=observationOrbit()
+  f.inspect(3)
+  flyUntil(f,()=>f.survey.download>.2)
+  run(f,.4,'KeyE')
+  assert.ok(!f.auto&&!f.survey.hold)
+  assert.equal(f.survey.download,0)
+  visit(f,3)
+  run(f,3)
+  assert.ok(f.survey.ready)
+  f.reset()
+  assert.equal(f.survey.download,0)
+  assert.equal(f.survey.elapsed,0)
+  assert.equal(f.survey.returned,null)
+  assert.equal(f.survey.id,0)
+})
+test('manual steering cancels accelerated waiting and releases position hold',()=>{
+  const f=observationOrbit()
+  visit(f,1)
+  f.inspect(1)
+  assert.equal(f.timeScale,8)
+  run(f,.1,'ArrowLeft')
+  assert.ok(!f.auto&&!f.survey.wait&&!f.survey.hold)
+  assert.equal(f.timeScale,1)
+})

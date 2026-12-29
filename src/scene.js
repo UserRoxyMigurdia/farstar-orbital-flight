@@ -3,6 +3,9 @@ import { makeStation,makeGate } from './hardware.js'
 import { spacecraft } from './transport.js'
 import { makeSky } from './sky.js'
 import { up,portalRadius,stationFrame,earthExit } from './flight.js'
+import {relay,wreck} from './survey.js'
+import {makeRelay} from './relay.js'
+import {makeDerelict} from './derelict.js'
 const V=(...a)=>new T.Vector3(...a)
 function environment(deep=false){
   const w=512,h=256,pixels=new Float32Array(w*h*4)
@@ -38,7 +41,7 @@ function environment(deep=false){
 }
 // Separate light frusta preserve metre-scale occlusion even a kilometre away.
 // The three passes share a depth buffer and the same physical viewing camera.
-function installation(model,radius,pixels,centerZ){
+function installation(model,radius,pixels,centerZ,inspection=false){
   const scene=new T.Scene()
   const key=new T.DirectionalLight()
   key.castShadow=true
@@ -60,6 +63,8 @@ function installation(model,radius,pixels,centerZ){
     spill.position.set(-29,-2,0)
     model.add(spill)
   }
+  // Close objects catch the cool approach light at the nose of 07.
+  if(inspection)scene.add(new T.PointLight(0xe6efff,1530,88))
   scene.add(model,key,key.target,planet,rim)
   return (renderer,camera,sun,env,deep)=>{
     key.target.position.copy(model.position)
@@ -104,6 +109,9 @@ export async function createWorld(canvas,flight){
   const bounce=new T.HemisphereLight(0xe8f3ff,0x77adff,.28)
   scene.add(sun,sun.target,bounce,reflected)
   const craft=spacecraft(),station=makeStation(),gate=makeGate()
+  const beacon=makeRelay(),lost=makeDerelict(craft)
+  const renderBeacon=installation(beacon,16,1024,0,true)
+  const renderLost=installation(lost,16,1024,0,true)
   const portalCamera=new T.PerspectiveCamera(2*Math.atan(.68)*180/Math.PI,1,.5,18000)
   portalCamera.lookAt(earthExit.clone().negate())
   const probeSun=new T.DirectionalLight(0xffe5c4)
@@ -111,7 +119,7 @@ export async function createWorld(canvas,flight){
   const renderGate=installation(gate,183,compact?1024:2048,0)
   scene.add(craft)
   const sky=await load
-  const view={yaw:.312,pitch:0,zoom:1,first:false,drag:false}
+  const view={yaw:.312,pitch:0,zoom:1,first:false,drag:false,optics:false}
   let framing=0,prior=0
   const pick=new T.Raycaster()
   const plane=new T.Plane()
@@ -121,6 +129,15 @@ export async function createWorld(canvas,flight){
     plane.setFromNormalAndCoplanarPoint(flight.normal,gate.position)
     const hit=pick.ray.intersectPlane(plane,V())
     return !!hit&&hit.distanceTo(gate.position)<portalRadius+29
+  }
+  function pickContact(x,y){
+    if(!flight.deep||flight.arrival||flight.jumping)return 0
+    pick.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},camera)
+    for(const [model,id] of [[beacon,1],[lost,3]]){
+      const d=camera.position.distanceTo(model.position)
+      if(pick.ray.distanceToPoint(model.position)<Math.max(12,d*.022))return id
+    }
+    return 0
   }
   let scale=1
   function resize(){
@@ -168,7 +185,14 @@ export async function createWorld(canvas,flight){
     const overview=!view.first&&view.yaw!==0
     const factor=overview?lerp(Math.max(1,1.112/camera.aspect),1,region):1
     const widen=1+(view.first?0:.316*travel-.043*spring)
-    const fov=2*Math.atan(factor*widen*Math.tan(25*Math.PI/180))*180/Math.PI
+    const inspecting=view.first&&f.survey.hold
+    const optics=inspecting&&f.survey.locked
+    const fit=inspecting?Math.max(1,(f.survey.id===3?1.55:1.12)/camera.aspect):1
+    const standard=factor*widen*Math.tan(25*Math.PI/180)
+    const focal=optics ? .146*Math.max(1,.88/camera.aspect) : inspecting?Math.min(1.65,standard*fit):standard
+    const fov=2*Math.atan(focal)*180/Math.PI
+    view.optics=optics
+    view.focal=innerHeight*.5/focal
     if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
     const distance=Math.max(25,32/camera.aspect)/factor*view.zoom*(1+.24*travel+1.33*gulf)
     const floatBy=view.first||view.drag?0:.0025
@@ -178,6 +202,11 @@ export async function createWorld(canvas,flight){
       (view.yaw-offset)*(1-.84*framing)+floatBy*Math.sin(.29*time)+gulf*.37,bank,'YXZ'))
     camRotation.setFromEuler(new T.Euler(f.pitch,f.yaw,f.roll*.28,'YXZ')).multiply(orbit)
     camera.quaternion.copy(camRotation)
+    if(inspecting&&!optics){
+      // Frame the damaged wing and clear the lower instruments in portrait.
+      camera.rotateY(-.074*(1-narrow))
+      camera.rotateX(-.17*(1-narrow))
+    }
     if(view.first)camera.position.set(0,0,-6.68).applyQuaternion(f.q)
     else camera.position.set(0,Math.sin(bias)*distance,Math.cos(bias)*distance).applyQuaternion(camRotation)
     const solar=sky(camera,f,time)
@@ -223,13 +252,22 @@ export async function createWorld(canvas,flight){
     renderer.autoClear=false
     if(!f.deep&&!stationPreview)renderStation(renderer,camera,sun,scene.environment,false)
     if(!f.arrival||t>5.65||trailing)renderGate(renderer,camera,sun,scene.environment,trailing?!f.deep:f.deep)
+    if(f.deep&&!f.arrival){
+      const s=f.survey
+      beacon.position.copy(relay).sub(f.p)
+      lost.position.copy(wreck).sub(f.p)
+      beacon.animate(s.elapsed,s.pointing,s.tx,s.rx)
+      lost.animate(s.elapsed)
+      renderBeacon(renderer,camera,sun,diskLight,true)
+      renderLost(renderer,camera,sun,diskLight,true)
+    }
     renderer.autoClear=true
-    const aim=f.trackingGate?gate.position:station.position
+    const aim=f.survey.object?f.target.clone().sub(f.p):f.trackingGate?gate.position:station.position
     target.copy(aim).sub(camera.position).applyQuaternion(camRotation.clone().invert())
     screen.copy(aim).project(camera)
     return {x:(1+screen.x)*innerWidth/2,y:(1-screen.y)*innerHeight/2,behind:target.z>=0,
       size:camera.projectionMatrix.elements[5]*innerHeight*.5/Math.max(.1,-target.z+86),raw:target}
   }
-  return {draw,view,renderer,pointsAtGate,reset(){framing=prior=0;Object.assign(view,{yaw:.312,pitch:0,zoom:1,first:false,drag:false})},
+  return {draw,view,renderer,pointsAtGate,pickContact,reset(){framing=prior=0;Object.assign(view,{yaw:.312,pitch:0,zoom:1,first:false,drag:false,optics:false})},
     reduce(){if(scale>.78){scale-=.14;resize()}}}
 }

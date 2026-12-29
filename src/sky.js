@@ -2,6 +2,7 @@ import * as T from 'three'
 import {earthRadius,radial,axis,up,rate,holeOrbit,portalRadius,gateCenter} from './flight.js'
 import {lensing,turbulence} from './lensing.js'
 import {densityVolume} from './abyss.js'
+import {beam,period} from './survey.js'
 import day from '../assets/day.jpg'
 import clouds from '../assets/cloud.jpg'
 import night from '../assets/night.jpg'
@@ -200,6 +201,10 @@ export async function makeSky(scene,renderer,stationTexture){
     return t
   }))
   const u={}
+  const horizontal=V().crossVectors(beam,V(0,1,0)).normalize()
+  const vertical=V().crossVectors(horizontal,beam)
+  u.sight={value:new T.Matrix3().set(...horizontal,...vertical,...beam)}
+  u.transitCentre={value:new T.Vector2()}
   u.stationTexture={value:stationTexture}
   u.densityMap={value:densityVolume()}
   u.passes={value:[V(),V()]}
@@ -232,6 +237,9 @@ export async function makeSky(scene,renderer,stationTexture){
     u.frame.value.set(size*camera.aspect,size)
     u.clock.value=time
     u.animation.value=timeVisual
+    // The dark limb crosses the centre of the relay field 2.6 s after TX.
+    const since=(flight.survey.phase+period/2-2.6)%period-period/2
+    u.transitCentre.value.set(.021*since,.005*since)
     u.deep.value=flight.deep?1:0
     u.phase.value=flight.passageTime
     u.aperture.value=flight.field

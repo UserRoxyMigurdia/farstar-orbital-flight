@@ -33,6 +33,14 @@ body[data-region="passage"] #touch>div:active{opacity:1}
 #telemetry #mode,#telemetry #alert{display:block;letter-spacing:.14em;font-size:.97em;margin-bottom:.35em}
 #telemetry #alert{color:#ffbd74}
 #mode{color:#e5eceb}
+#sites{display:flex;align-items:center;gap:1.15em;margin:0 0 .45em -.35em}
+#sites button{font-size:1em;letter-spacing:.05em;color:#b6c4ce;padding:.45em .35em;text-shadow:0 1px 3px #000}
+#sites i{font:1em var(--mono);margin-right:.42em;color:#8d9fae}
+#sites button[aria-pressed=true],#sites button[aria-pressed=true] i{color:#ffce99}
+#telemetry #signal{display:block;font-size:.97em;color:#d1dce3;letter-spacing:.08em;margin-bottom:.38em}
+#recorder,#archive{margin-bottom:1em;line-height:1.9;letter-spacing:.1em;padding-left:.96em;border-left:1px solid #bfa07b}
+#archive{margin-top:1.5em}
+#telemetry #recorder small,#archive small{display:block;color:#deb787;margin:0 0 .3em;font:.95em var(--mono)}
 #touch{display:none}
 #guidance{pointer-events:none}
 button{font:inherit;cursor:pointer;pointer-events:auto;background:none;border:0;color:inherit}
@@ -81,6 +89,7 @@ kbd{font:14px/1 var(--mono);padding:2px 6px;margin-left:4px;border:1px solid #bf
   #touch #touchGate,#touch #touchCamera{position:absolute;right:42px;top:0;min-width:52px}
   #touch #touchCamera{right:98px}
   #telemetry{bottom:calc(var(--edge) + 20px + 3 * var(--button-h));font-size:12px}
+  #sites button{min-height:40px}
 }
 @media(max-width:610px){
   #panel{padding:25px 19px}

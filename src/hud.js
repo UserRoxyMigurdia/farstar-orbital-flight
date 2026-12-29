@@ -1,4 +1,5 @@
 import {Vector3} from 'three'
+import {names,wreck} from './survey.js'
 export const by=id=>document.getElementById(id)
 const pad=n=>String(Math.floor(n)).padStart(2,'0')
 export const duration=t=>pad(t/3600)+':'+pad(t/60%60)+':'+pad(t%60)
@@ -11,6 +12,7 @@ const signed=v=>(Math.abs(v)<.005?'0.00':(v>0?'+':'')+v.toFixed(2))
 export function setupHud(f,world){
   const canvas=by('guidance'),c=canvas.getContext('2d')
   const alert=by('alert'),mode=by('mode')
+  const siteButtons=[...by('sites').querySelectorAll('button')]
   function resize(){
     const scale=Math.min(2,devicePixelRatio)
     canvas.width=Math.round(innerWidth*scale)
@@ -26,8 +28,9 @@ export function setupHud(f,world){
   const velocity=new Vector3()
   function drawOptics(target){
     const w=innerWidth,h=innerHeight
-    const outside=(!f.deep||f.jumping)&&(target.behind||target.x<10||target.x>w-10||target.y<10||target.y>h-10)
+    const outside=(!f.deep||f.jumping||f.survey.id&&!f.survey.hold)&&(target.behind||target.x<10||target.x>w-10||target.y<10||target.y>h-10)
     if(!clear){c.clearRect(0,0,w,h);clear=true}
+    if(f.survey.hold)return
     if(!world.view.first&&!outside)return
     clear=false
     c.save()
@@ -35,7 +38,7 @@ export function setupHud(f,world){
     c.beginPath()
     if(world.view.first){
       // Calibrated reticle on the forward camera. Each minor tick spans one degree.
-      const focal=h*.5/Math.tan(25*Math.PI/180)
+      const focal=world.view.focal
       for(let j=0;j<4;j++){
         c.moveTo(11,0);c.lineTo(focal*.142,0)
         for(let i=1;i<=7;i++){
@@ -66,22 +69,46 @@ export function setupHud(f,world){
     }
     c.stroke();c.restore()
   }
+  function survey(){
+    const s=f.survey,visible=f.deep&&!f.jumping&&!f.arrival
+    by('sites').hidden=!visible
+    by('recorder').hidden=!visible||!s.ready||f.p.distanceTo(wreck)>40
+    const radio=s.id===1||s.id===2
+    let info=''
+    if(visible){
+      for(const [i,el] of siteButtons.entries())el.setAttribute('aria-pressed',String(s.id===i+1))
+      if(radio){
+        const status=s.blocked?'轴线遮挡':s.phase>41.5?'天线转向':s.phase<.56?'发射':'R-17'
+        const timer=s.until.toFixed(1).padStart(4,'0')
+        const skip=s.hold&&s.phase>4&&s.until>6
+        const last=s.phase>9&&s.returned!==null?'上次'+(s.returned?'已收':'未收'):s.report
+        info=status+'　'+last+'　T−'+timer+' s'+(skip?(s.wait?'　×8':'　再按 '+s.id+' 快进'):'')
+      }else if(s.download>0&&!s.ready){
+        info='记录器对接　'+Math.floor(100*s.download)+' %'
+      }else if(s.id===3&&!s.ready&&!f.auto){
+        info='光学对接　朝向船身　低速靠近'
+      }
+    }
+    by('signal').hidden=!info
+    label('signal',info)
+  }
   function update(target){
     drawOptics(target)
+    survey()
     const t=f.passageTime
     const opacity=Math.min(1,Math.max(0,-t/.27,(t-5.03)/.49))
     by('telemetry').style.opacity=canvas.style.opacity=opacity
-    label('reference',f.trackingGate?'星门距离':'距空间站')
+    label('reference',f.survey.id?names[f.survey.id]:f.trackingGate?'星门距离':'距空间站')
     label('distance',f.distance.toFixed(f.distance>=100?1:2))
     label('velocity',f.speed.toFixed(2))
     label('closure',signed(f.closing))
     label('fuel',f.fuelPercent.toFixed(1))
     mode.hidden=!f.auto&&f.arrival<=0
-    label('mode',f.jumping?(f.deep?'返航引导  ×3.5':'星门引导  ×3.5'):f.auto?'自动交会':f.deep?'黑洞观测轨道':'近地轨道')
+    label('mode',f.jumping?(f.deep?'返航引导  ×3.5':'星门引导  ×3.5'):f.survey.id?'接近引导  ×2.5':f.auto?'自动交会':f.deep?'黑洞观测轨道':'近地轨道')
     label('touchGate',f.jumping?'取消':f.deep?'返航':'星门')
     by('touchPilot').hidden=f.deep||f.jumping
     label('touchPilot',f.auto?'接管':'自动')
-    const danger=!f.trackingGate&&f.closing>3&&f.distance<f.safeDistance+f.closing*.74+30
+    const danger=!f.trackingGate&&(!f.deep||!f.auto&&f.survey.id!==2)&&f.closing>3&&f.distance<f.safeDistance+f.closing*.74+30
     const caution=danger?'接近过快　制动':f.fuelPercent<15?'推进剂不足':''
     alert.hidden=!caution
     label('alert',caution)

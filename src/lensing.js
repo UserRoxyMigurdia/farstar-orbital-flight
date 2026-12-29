@@ -6,6 +6,42 @@ export const lensing=/* glsl */`
 uniform float orbitRadius, deep, aperture, animation, gateRadius;
 uniform vec3 gatePos, gateNormal, gateRight, gateUp;
 uniform sampler2D eddies;
+uniform mat3 sight;
+uniform vec2 transitCentre;
+
+// Keep the optical point spread inside the cell even at telescope magnification.
+vec3 fieldStars(vec2 p,float count,float cutoff,float sharpness){
+  vec2 cell=floor(p*count);
+  float flux=smoothstep(cutoff,1.,hash(cell));
+  vec2 center=.5+.64*(vec2(hash(cell+4.2),hash(cell+7.6))-.5);
+  vec2 delta=fract(p*count)-center;
+  float r2=dot(delta,delta);
+  float d=r2*sharpness;
+  vec3 tint=mix(vec3(.58,.75,1.),vec3(1.,.82,.59),hash(cell+2.8));
+  return tint*flux*(exp(-d)+.073*exp(-d*.16))*(1.-smoothstep(.012,.032,r2));
+}
+
+// Angular coordinates fixed to the antenna. Only escaped starlight is
+// occulted; the inner accretion flow and optical scatter remain in front.
+vec3 radioField(vec3 rd,vec3 background){
+  vec3 field=sight*rd;
+  if(field.z<.90)return background;
+  vec2 p=field.xy/field.z;
+  float fade=1.-smoothstep(.23,.37,length(p));
+  vec2 uv=mat2(.96,.28,-.28,.96)*p;
+  float band=exp(-abs(uv.y-.02)*14.);
+  float dust=textureLod(eddies,uv*vec2(.53,.21)+.36,1.6).r;
+  float cloud=pow(.31+dust*1.5,3.)*band;
+  vec3 fieldLight=vec3(.014,.019,.028)*cloud+
+    fieldStars(uv+1.31,71.,.918,340.)*1.05+
+    fieldStars(uv+1.85,168.,.85,115.)*(.32+cloud*.09)+
+    fieldStars(uv+1.42,342.,.78,78.)*.19;
+  vec2 v=p-transitCentre;
+  float edge=length(vec2(v.x+.12*v.y,v.y*1.07))-.058;
+  float pixel=max(.00007,frame.y*.0017);
+  float pass=smoothstep(-pixel,pixel,edge);
+  return mix(background,(background+fieldLight)*pass+vec3(.008,.009,.013)*(1.-pass),fade);
+}
 
 vec3 diskEmission(vec3 pos,float r,vec3 disk,vec3 radial,vec3 tangent,float b,float order){
   vec3 direction=normalize(cross(disk,pos));
@@ -104,7 +140,7 @@ vec3 blackHole(vec3 rd){
     vec2 p=vec2(2.*s.x,s.y);
     sky+=vec3(.009,.011,.018)+pow(stars,vec3(1.36))*vec3(.26,.29,.4)
          +stellar(p,290.,.903,233.)*.52+stellar(p,171.,.949,260.)*.72;
-    sky*=transmission;
+    sky=radioField(rd,sky)*transmission;
   }
   // Unresolved higher-order images and a small optical scattering halo.
   vec3 hot=vec3(1.,.52,.193);
