@@ -1,17 +1,21 @@
 import {abyss} from './abyss.js'
 
-// The virtual eye tracks the real station through the return aperture.
+// The same projection puts the active orbit's installation inside the gate
+// and then in front of the ship when the aperture opens at the far end.
 export const passage=/* glsl */`
 uniform float phase;
 uniform vec3 homeward;
 uniform sampler2D stationTexture;
 
-vec3 homeSky(vec3 rd){
-  vec3 color=earthSky(rd);
-  float depth=dot(rd,homeward);
+vec3 arrivalAxis(){
+  return linkID==9.?normalize(vec3(-.17,.009,-1.)):linkID==3.?homeward:vec3(0.,0.,-1.);
+}
+vec3 stationOverlay(vec3 rd,vec3 color){
+  vec3 forward=arrivalAxis();
+  float depth=dot(rd,forward);
   if(depth<.68)return color;
-  vec3 x=normalize(cross(homeward,vec3(0.,1.,0.)));
-  vec3 y=cross(x,homeward);
+  vec3 x=normalize(cross(forward,vec3(0.,1.,0.)));
+  vec3 y=cross(x,forward);
   vec2 uv=.5+vec2(dot(rd,x),dot(rd,y))/(1.36*depth);
   if(max(abs(uv.x-.5),abs(uv.y-.5))>.5)return color;
   vec4 sampleColor=texture2D(stationTexture,uv);
@@ -19,8 +23,8 @@ vec3 homeSky(vec3 rd){
   return mix(color,linearToOutputTexel(vec4(hull,1.)).rgb,sampleColor.a);
 }
 
-vec3 onward(vec2 p,bool toHole){
-  vec3 forward=toHole?normalize(vec3(-.17,.009,-1.)):homeward;
+vec3 onward(vec2 p){
+  vec3 forward=arrivalAxis();
   vec3 x=normalize(cross(forward,vec3(0.,1.,0.)));
   return normalize(forward+x*p.x+cross(x,forward)*p.y);
 }
@@ -29,8 +33,11 @@ ${abyss}
 
 // The player's local clock continues through transfer. Compression sends
 // every ray to the same vanishing point, then opens onto the new sky.
-vec3 passageLight(vec3 worldRay){
-  bool outbound=phase<0.?deep<.5:deep>.5;
+vec3 passageLight(vec3 worldRay,out vec3 ray,out float weight,out float shift){
+  weight=0.;
+  shift=0.;
+  ray=worldRay;
+  bool outbound=linkID!=3.;
   float t=phase;
   float collapse=smoothstep(-.21,1.14,t);
   float open=smoothstep(4.08,5.39,t);
@@ -57,14 +64,11 @@ vec3 passageLight(vec3 worldRay){
     mat2 bank=mat2(cos(shear),sin(shear),-sin(shear),cos(shear));
     vec2 projected=bank*off/aperture;
     projected*=1.+voidWeight*compression*compression*.63;
-    vec3 ray=onward(projected,outbound);
-    ray=normalize(mix(ray,worldRay,settle));
-    vec3 actual=outbound?blackHole(ray):homeSky(ray);
-    vec3 farLight=mix(vec3(.32,.52,.98),vec3(1.04,.63,.34),float(outbound));
-    float energy=1.-smoothstep(.76,1.,voidWeight);
+    ray=normalize(mix(onward(projected),worldRay,settle));
+    weight=influence*(1.-smoothstep(.76,1.,voidWeight));
     float spectrum=.5+.5*sin(angle*2.+compression*3.);
-    actual=mix(actual,farLight*dot(actual,vec3(.4,.51,.09)),voidWeight*.54*spectrum);
-    sky+=influence*energy*(actual-sky*(1.-smoothstep(.22,.76,voidWeight)));
+    shift=voidWeight*.54*spectrum;
+    sky*=1.-weight*(1.-smoothstep(.22,.76,voidWeight));
   }
   float pin=length(off);
   float glimmer=exp(-abs(t-.825)*9.)+.78*exp(-abs(t-4.566)*8.);

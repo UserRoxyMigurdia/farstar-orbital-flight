@@ -4,15 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#050b13">
-<title>远星 · 轨道交会</title>
+<title>远星 · 太阳系巡航</title>
 <style>/*STYLE*/</style>
 </head>
 <body>
 
-<canvas id="world" aria-label="远星七号与天枢空间站的轨道交会"></canvas>
+<canvas id="world" aria-label="远星七号，太阳系巡航与黑洞轨道调查"></canvas>
 <div id="shade"></div>
 <div id="hud">
   <section id="telemetry" aria-label="交会遥测">
+    <nav id="links" aria-label="轨道控制">
+      <button id="chartButton" title="星门航线 (N)" aria-haspopup="dialog"><i>N</i><span id="course"></span></button>
+      <button id="probeButton" title="接近或脱离卫星 (T)"><i>T</i><span id="probeLabel"></span></button>
+    </nav>
+    <aside id="science" hidden><small id="scienceName"></small><span id="measurement"></span></aside>
     <aside id="recorder" hidden>
       <small>YX-04　/　末条记录　　03:17:42</small>
       已确认目标静止，准备出舱检查。
@@ -49,6 +54,36 @@
     </div>
   </div>
 </div>
+<div id="navigator" hidden>
+  <section id="console" role="dialog" aria-modal="true" aria-labelledby="navTitle" tabindex="-1">
+    <header>
+      <div><small id="shipName">远星 07　/　NAV</small><h1 id="navTitle">星门航线</h1></div>
+      <div id="navStatus"><span id="currentOrbit"></span><small id="navProgress"></small></div>
+      <button id="navClose" aria-label="关闭航线">×</button>
+    </header>
+    <div id="chartBody">
+      <nav id="destinations" aria-label="选择星门"></nav>
+      <article id="instrument">
+        <div id="illustration">
+          <canvas id="ephemeris" width="960" height="504" aria-hidden="true"></canvas>
+          <div id="chartTitle"><h2 id="targetName"></h2><small id="targetCode"></small></div>
+          <div id="tickMarks" aria-hidden="true"></div>
+        </div>
+        <div id="navFacts"></div>
+        <div id="mission">
+          <div><strong id="orbiterName"></strong><small id="missionCode"></small></div>
+          <span id="missionText"></span>
+          <span id="logText" hidden></span>
+        </div>
+        <div id="navError" role="status" hidden></div>
+        <div id="navActions">
+          <button id="selectRoute">只设航线</button>
+          <button id="depart"></button>
+        </div>
+      </article>
+    </div>
+  </section>
+</div>
 <div id="veil" hidden>
   <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
     <button id="closeBtn" aria-label="关闭">×</button>
@@ -57,7 +92,9 @@
     <p id="brief"></p>
     <div id="archive" hidden></div>
     <div id="guide">
-      <div><span>星门跃迁 / 返航</span><kbd>G</kbd></div>
+      <div><span>星门航线</span><kbd>N</kbd></div>
+      <div><span>穿门 / 取消引导</span><kbd>G</kbd></div>
+      <div><span>卫星交会 / 接管</span><kbd>T</kbd></div>
       <div><span>黑洞轨道调查</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
       <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
       <div><span>左右平移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
@@ -70,6 +107,7 @@
       <div><span>环绕视角</span><span>左键或右键拖动</span></div>
       <div><span>缩放 / 复位</span><span>滚轮 / 双击画面</span></div>
       <div><span>切换相机</span><kbd>C</kbd></div>
+      <div><span>行星地平线跟踪</span><kbd>V</kbd></div>
       <div><span>显隐遥测</span><kbd>H</kbd></div>
       <div><span>暂停 / 继续</span><kbd>Esc</kbd></div>
       <div><span>重新开始</span><kbd>R</kbd></div>
@@ -80,11 +118,12 @@
     <div id="actions">
       <button id="resume" class="primary">继续飞行</button>
       <button id="route">跃迁至黑洞</button>
+      <button id="routes">星门航线</button>
       <button id="again">重新开始</button>
       <button id="instructions">操作指南</button>
       <button id="sound">关闭音效</button>
     </div>
-    <div id="credits" hidden>天体贴图由 <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Solar System Scope</a> 提供，采用 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> 许可。<br>游戏实时调整了贴图的色彩与光照。</div>
+    <div id="credits" hidden>行星参数参考 <a href="https://ssd.jpl.nasa.gov/planets/phys_par.html" target="_blank" rel="noopener noreferrer">NASA / JPL</a>。观测时刻、星门与人造卫星为虚构设定。<br>八大行星、月球、土星环及星空贴图由 <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Solar System Scope</a> 提供，采用 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> 许可。游戏调整了色彩、云层和光照，航线图使用缩略图。</div>
   </section>
 </div>
 <div id="splash"><div id="loadBar"></div><span>正在初始化飞行系统</span></div>

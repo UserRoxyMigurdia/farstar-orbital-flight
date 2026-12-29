@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {earthRadius,radial,axis,up,rate,holeOrbit,portalRadius,gateCenter} from './flight.js'
+import {earthRadius,radial,axis,up,rate,holeOrbit,portalRadius,gateCenter,earthExit} from './flight.js'
+import {preparePlanets,planetShader} from './planets.js'
 import {lensing,turbulence} from './lensing.js'
 import {densityVolume} from './abyss.js'
 import {beam,period} from './survey.js'
@@ -180,16 +181,16 @@ vec3 earthSky(vec3 rd){
  rgb+=glow*visible*smoothstep(-.345,-.323,dot(normalize(radial),toSun))*smoothstep(.6,.96,size);
  return rgb;
 }
-`+lensing
+`+planetShader+lensing
 export async function makeSky(scene,renderer,stationTexture){
   const loader=new T.TextureLoader()
+  const limit=Math.min(renderer.capabilities.maxTextureSize,matchMedia('(pointer: coarse)').matches?4096:8192)
   const grain=new T.DataTexture(turbulence(),1024,1024,T.RedFormat)
   grain.wrapS=grain.wrapT=T.RepeatWrapping
   grain.minFilter=T.LinearMipmapLinearFilter;grain.magFilter=T.LinearFilter
   grain.generateMipmaps=true;grain.needsUpdate=true
   const textures=await Promise.all([day,night,clouds,moon,stars].map(async url=>{
     const t=await loader.loadAsync(url)
-    const limit=Math.min(renderer.capabilities.maxTextureSize,matchMedia('(pointer: coarse)').matches?4096:8192)
     if(t.image.width>limit){
       const copy=document.createElement('canvas')
       copy.width=limit;copy.height=limit/2
@@ -201,6 +202,7 @@ export async function makeSky(scene,renderer,stationTexture){
     return t
   }))
   const u={}
+  const planetary=await preparePlanets(u,loader,renderer,limit)
   const horizontal=V().crossVectors(beam,V(0,1,0)).normalize()
   const vertical=V().crossVectors(horizontal,beam)
   u.sight={value:new T.Matrix3().set(...horizontal,...vertical,...beam)}
@@ -230,12 +232,15 @@ export async function makeSky(scene,renderer,stationTexture){
   const m=new T.Matrix4()
   // Align the orbital ground track with a mid-latitude region of Earth.
   const mapFrame=new T.Matrix4().makeRotationFromEuler(new T.Euler(.6,.15,.25,'YXZ'))
-  return (camera,flight,timeVisual)=>{
+  function draw(camera,flight,timeVisual){
     const time=flight.orbitTime
     camera.updateMatrixWorld()
     const size=Math.tan(camera.fov*Math.PI/360)
     u.frame.value.set(size*camera.aspect,size)
     u.clock.value=time
+    planetary.update(flight,camera)
+    u.gateRadius.value=flight.aperture
+    mask.scale.setScalar(flight.world.scale)
     u.animation.value=timeVisual
     // The dark limb crosses the centre of the relay field 2.6 s after TX.
     const since=(flight.survey.phase+period/2-2.6)%period-period/2
@@ -258,7 +263,12 @@ export async function makeSky(scene,renderer,stationTexture){
     u.toSpace.value.setFromMatrix4(m.makeRotationAxis(axis,rate*time))
 
     u.earthRotation.value.setFromMatrix4(m.premultiply(mapFrame).premultiply(new T.Matrix4().makeRotationY(.00007292*time)))
-    u.radial.value.copy(radial).add(flight.p).add(camera.position).multiplyScalar(1/earthRadius)
+    u.radial.value.copy(radial)
+    if(flight.body==='earth')u.radial.value.add(flight.p).add(camera.position)
+    else u.radial.value.add(earthExit)
+    u.radial.value.multiplyScalar(1/earthRadius)
     return u.toSun.value
   }
+  draw.load=planetary.load
+  return draw
 }

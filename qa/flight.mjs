@@ -13,10 +13,10 @@ const key=async k=>{await page.keyboard.press(k);await page.waitForTimeout(150)}
 const wait=ms=>page.waitForTimeout(ms)
 try{
  await page.goto(pathToFileURL(resolve('index.html')).href,{timeout:60000})
- await page.waitForSelector('body[data-ready="1"]',{state:'attached',timeout:45000})
+ await page.waitForSelector('body[data-ready="1"]',{state:'attached',timeout:120000})
  await wait(900)
  await snap('ready')
- assert.equal(await page.locator('#hud button:visible').count(),0)
+ assert.deepEqual(await page.locator('#hud button:visible').evaluateAll(buttons=>buttons.map(b=>b.id)),['chartButton','probeButton'])
  await key('i')
  await snap('help')
  await page.locator('#resume').click()

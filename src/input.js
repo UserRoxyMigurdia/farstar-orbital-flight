@@ -2,7 +2,7 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
 
 // Keep each finger and the keyboard independent. A release only clears the
 // command if no other input source is still holding it.
-export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump,inspect,external,resetView}){
+export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump,inspect,probe,external,resetView}){
   const {view}=world
   const held=new Map(),pointers=new Map()
   const buttons=[...document.querySelectorAll('#touch [data-key]')]
@@ -56,7 +56,7 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
       el.addEventListener(event,e=>{if(held.has(e.pointerId))hold(e.pointerId)})
     }
   }
-  const zoom=ratio=>{external();view.zoom=clamp(view.zoom*ratio,.61,2.7)}
+  const zoom=ratio=>{if(!view.limb)external();view.zoom=clamp(view.zoom*ratio,.61,2.7)}
   const pick=(x,y)=>world.pickContact(x,y)||(world.pointsAtGate(x,y)?'gate':0)
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('pointerdown',e=>{
@@ -96,6 +96,7 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
     pointers.delete(e.pointerId)
     if(!paused()&&point?.selected&&canJump()&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<6){
       if(point.selected==='gate')jump()
+      else if(point.selected==='probe')probe()
       else inspect(point.selected)
     }
   })

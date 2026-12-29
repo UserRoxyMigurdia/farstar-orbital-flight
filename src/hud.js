@@ -1,5 +1,6 @@
 import {Vector3} from 'three'
 import {names,wreck} from './survey.js'
+import {linkLabel,worlds} from './system.js'
 export const by=id=>document.getElementById(id)
 const pad=n=>String(Math.floor(n)).padStart(2,'0')
 export const duration=t=>pad(t/3600)+':'+pad(t/60%60)+':'+pad(t%60)
@@ -30,7 +31,7 @@ export function setupHud(f,world){
     const w=innerWidth,h=innerHeight
     const outside=(!f.deep||f.jumping||f.survey.id&&!f.survey.hold)&&(target.behind||target.x<10||target.x>w-10||target.y<10||target.y>h-10)
     if(!clear){c.clearRect(0,0,w,h);clear=true}
-    if(f.survey.hold)return
+    if(f.survey.hold||f.observing||world.view.limb)return
     if(!world.view.first&&!outside)return
     clear=false
     c.save()
@@ -98,17 +99,31 @@ export function setupHud(f,world){
     const t=f.passageTime
     const opacity=Math.min(1,Math.max(0,-t/.27,(t-5.03)/.49))
     by('telemetry').style.opacity=canvas.style.opacity=opacity
-    label('reference',f.survey.id?names[f.survey.id]:f.trackingGate?'星门距离':'距空间站')
+    const probe=f.trackingProbe&&!f.jumping&&!f.deep
+    by('links').hidden=f.arrival>0||f.jumping
+    by('probeButton').hidden=f.deep
+    label('course',linkLabel(f))
+    label('probeLabel',probe&&(f.auto||f.observing)?'接管':f.world.satellite||'')
+    const measuring=probe&&f.link>0&&!f.logs.has(f.body)
+    const recorded=probe&&f.logs.has(f.body)&&f.distance<f.world.standoff+10
+    by('science').hidden=!(recorded||measuring)&&!f.planetary||!!f.arrival||f.jumping
+    if(!by('science').hidden){
+      label('scienceName',f.world.code+'　/　'+f.world.task)
+      label('measurement',measuring?'遥测接收　'+Math.floor(f.link*100)+' %':recorded?'已记录　'+f.world.satellite+'　·　'+f.logs.size+' / 8':
+        f.altitude.toFixed(0)+' km　　'+f.orbitalSpeed.toFixed(2)+' km/s')
+    }
+    label('reference',probe?'距'+f.world.satellite:f.survey.id?names[f.survey.id]:f.trackingGate?'星门距离':'距空间站')
     label('distance',f.distance.toFixed(f.distance>=100?1:2))
     label('velocity',f.speed.toFixed(2))
     label('closure',signed(f.closing))
     label('fuel',f.fuelPercent.toFixed(1))
     mode.hidden=!f.auto&&f.arrival<=0
-    label('mode',f.jumping?(f.deep?'返航引导  ×3.5':'星门引导  ×3.5'):f.survey.id?'接近引导  ×2.5':f.auto?'自动交会':f.deep?'黑洞观测轨道':'近地轨道')
-    label('touchGate',f.jumping?'取消':f.deep?'返航':'星门')
+    label('mode',f.jumping?worlds[f.destination].name+'星门引导  ×'+f.timeScale:
+      f.survey.id||probe?'接近引导  ×'+f.timeScale:f.auto?'自动交会':f.world.name+'轨道')
+    label('touchGate',f.jumping?'取消':f.destination==='earth'?'返航':'星门')
     by('touchPilot').hidden=f.deep||f.jumping
-    label('touchPilot',f.auto?'接管':'自动')
-    const danger=!f.trackingGate&&(!f.deep||!f.auto&&f.survey.id!==2)&&f.closing>3&&f.distance<f.safeDistance+f.closing*.74+30
+    label('touchPilot',f.planetary?(f.auto||f.observing?'接管':'卫星'):f.auto&&!probe?'接管':'自动')
+    const danger=!f.trackingGate&&(!probe||!f.auto)&&(!f.deep||!f.auto&&f.survey.id!==2)&&f.closing>3&&f.distance<f.safeDistance+f.closing*.74+30
     const caution=danger?'接近过快　制动':f.fuelPercent<15?'推进剂不足':''
     alert.hidden=!caution
     label('alert',caution)

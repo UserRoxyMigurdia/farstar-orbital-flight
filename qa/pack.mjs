@@ -1,6 +1,6 @@
 // Run after npm run build. Archive the exact offline build without transcoding.
 import {execFileSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
@@ -13,6 +13,13 @@ const options={windowsHide:true,maxBuffer:html.length+1024*1024}
 for(const credit of ['Solar System Scope','https://creativecommons.org/licenses/by/4.0/','MIT License','three.js authors']){
   if(!html.includes(credit))throw Error('Missing embedded credit: '+credit)
 }
+const assets=join(root,'assets')
+const images=readdirSync(assets).filter(name=>/\.(?:jpe?g|png)$/i.test(name))
+for(const name of images){
+  const original=readFileSync(join(assets,name))
+  if(!html.includes(original.toString('base64')))throw Error('Missing or changed image: '+name)
+}
+console.log('Verified '+images.length+' embedded source images')
 
 // Archive from an otherwise empty directory. Verify the sole member against
 // the in-memory build before replacing an existing release.

@@ -157,7 +157,8 @@ vec3 blackHole(vec3 rd){
 ${passage}
 // A finite circular entrance in world space. The view on the far side is
 // mapped by the local gate basis, so moving sideways changes its perspective.
-vec3 gateway(vec3 rd,vec3 color){
+vec3 gateway(inout vec3 rd,inout bool remote){
+  vec3 color=vec3(0.);
   float denom=dot(rd,gateNormal);
   if(abs(denom)<.00001)return color;
   float t=dot(gatePos,gateNormal)/denom;
@@ -181,12 +182,13 @@ vec3 gateway(vec3 rd,vec3 color){
     float approach=1.-smoothstep(5.,500.,abs(dot(gatePos,gateNormal)));
     vec2 axis=vec2(dot(rd,right),dot(rd,up));
     bend=mix(bend,axis/max(.4,dot(rd,facing)),approach*.92);
-    vec3 farRay=deep<.5?normalize(vec3(bend+vec2(-.17,.009),-1.)):onward(bend,false);
+    vec3 farRay=onward(bend);
     if(aperture>0.){
-      vec3 through=onward(coords*frame-vec2(0.,.088),deep<.5);
+      vec3 through=onward(coords*frame-vec2(0.,.088));
       farRay=normalize(mix(farRay,through,smoothstep(.015,.405,aperture)));
     }
-    color=deep<.5?blackHole(farRay):homeSky(farRay);
+    rd=farRay;
+    remote=true;
     color+=cold*(.004+.038*pow(r,4.));
   }
   float filaments=.68+noise(vec2(theta*11.,r*32.-animation*.48));
@@ -195,17 +197,43 @@ vec3 gateway(vec3 rd,vec3 color){
 }
 
 void main(){
-  vec3 rd=normalize(cameraRotation*vec3(coords*frame,-1.));
+  vec3 cameraRay=normalize(cameraRotation*vec3(coords*frame,-1.));
+  vec3 rd=cameraRay;
   float enter=smoothstep(-.416,-.24,phase);
   float amount=enter*(1.-smoothstep(5.66,5.795,phase));
+  // Map rays first. Trace at most ONE sky per fragment even while the
+  // near and far worlds share the screen. This also keeps shader size bounded.
+  bool remote=phase>=0.;
   vec3 rgb=vec3(0.);
-  if(amount<1.){
-    rgb=deep>.5?blackHole(rd):(phase>0.?homeSky(rd):earthSky(rd));
-    rgb=gateway(rd,rgb);
-  }
+  float coverage=1.,chromatic=0.;
+  if(!remote&&amount<1.)rgb=gateway(rd,remote);
   if(amount>0.){
-    vec3 through=passageLight(rd);
-    rgb=mix(rgb,through,amount);
+    vec3 ray;
+    float weight;
+    vec3 fog=passageLight(cameraRay,ray,weight,chromatic);
+    rgb=mix(rgb,fog,amount);
+    if(!remote&&amount<1.){
+      coverage=abs(1.-2.*amount);
+      if(amount>.5){remote=true;rd=ray;}
+    }else{
+      remote=true;
+      rd=normalize(mix(rd,ray,amount));
+      coverage=mix(1.,weight,amount);
+    }
+  }
+  if(coverage>.0001){
+    float id=remote?linkID:liveID;
+    vec3 light;
+    if(id==9.)light=blackHole(rd);
+    else if(id==3.)light=earthSky(rd);
+    else{
+      Planet w=livePlanet;
+      if(remote)w=linkPlanet;
+      light=solarSky(rd,w,remote);
+    }
+    if(remote&&id!=9.)light=stationOverlay(rd,light);
+    vec3 tint=linkID==3.?vec3(.32,.52,.98):vec3(1.04,.63,.34);
+    rgb+=coverage*mix(light,tint*dot(light,vec3(.4,.51,.09)),chromatic);
   }
   gl_FragColor=vec4(rgb+(hash(gl_FragCoord.xy)-.5)*.008,1.);
 }

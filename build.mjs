@@ -3,14 +3,20 @@ import { readFileSync, writeFileSync } from 'node:fs'
 const bundle=await build({
   entryPoints:['src/main.js'],
   bundle:true,format:'iife',platform:'browser',target:'es2021',minify:true,
-  loader:{'.jpg':'dataurl'},write:false,legalComments:'inline'
+  loader:{'.jpg':'dataurl','.png':'dataurl'},write:false,legalComments:'inline'
 })
 const source=p=>readFileSync('src/'+p,'utf8')
 const attribution=`<!--
-Earth Day Map, Earth Night Map, Earth Clouds, Moon and Stars + Milky Way
+Mercury, Venus Atmosphere, Earth Day, Night and Clouds, Moon, Mars, Jupiter,
+Saturn, Saturn Ring, Uranus, Neptune and Stars + Milky Way
 © Solar System Scope — https://www.solarsystemscope.com/textures/
 Creative Commons Attribution 4.0 — https://creativecommons.org/licenses/by/4.0/
-Rendered with procedural lighting, color grading and detail enhancement.
+Rendered with procedural lighting, color grading, atmospheric detail and ring opacity.
+Planetary data: https://ssd.jpl.nasa.gov/planets/phys_par.html
+https://ssd.jpl.nasa.gov/astro_par.html
+https://ssd.jpl.nasa.gov/sats/phys_par/
+https://ssd.jpl.nasa.gov/sats/elem/
+https://pds-atmospheres.nmsu.edu/data_and_services/atmospheres_data/Cassini/sci-rings.html
 
 Three.js and its addons
 ${readFileSync('node_modules/three/LICENSE','utf8')}

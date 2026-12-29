@@ -1,5 +1,6 @@
 import {Vector3, Quaternion, Euler} from 'three'
 import {Survey,sites} from './survey.js'
+import {worlds,isOuterPort,hitsOutrigger} from './system.js'
 const V=(...args)=>new Vector3(...args)
 export const earthRadius=6371000, mu=3.986004418e14, radius=earthRadius+420000
 export const up=V(.245,.962,.039).normalize(), radial=up.clone().multiplyScalar(radius)
@@ -32,7 +33,8 @@ function tides(p,v){
 
 // State is in the rotating frame of the station's circular reference orbit.
 // Exact central-gravity difference, centrifugal and Coriolis terms, in SI units.
-function drift(p,v){
+function drift(p,v,world){
+  const {radial,omega,rate,mu}=world
   const r=p.clone().add(radial)
   return r.multiplyScalar(-mu/r.length()**3).addScaledVector(radial,rate*rate)
     .addScaledVector(V().crossVectors(omega,v),-2)
@@ -92,33 +94,58 @@ export class Flight{
     this.spin=V()
     this.maxSpeed=0
     this.assisted=false
-    this.deep=false
+    this.body='earth'
+    this.destination='hole'
+    this.visited=new Set([this.body])
+    this.logs=new Set()
+    this.link=0
+    this.trackingProbe=false
+    this.observing=false
+    this.approach=null
     this.transits=0
     this.departure=null
     this.jumping=false
+    this.lowEnergy=false
     this.stage=null
     this.arrival=0
     this.field=0
     this.survey=new Survey()
   }
-  get gate(){return this.deep?zero:gateCenter}
-  get normal(){return this.deep?exitAxis:gateAxis}
+  get deep(){return this.body==='hole'}
+  get planetary(){return isOuterPort(this.body)}
+  get world(){return worlds[this.body]}
+  get gate(){return this.deep?zero:this.planetary?this.world.gate:gateCenter}
+  get normal(){return this.body==='earth'?gateAxis:exitAxis}
+  get aperture(){return portalRadius*this.world.scale}
   get gateDistance(){return this.p.distanceTo(this.gate)}
   // The optical traversal is continuous across the change of reference frame.
   get passageTime(){
     return this.arrival>0?(1-this.arrival)*passageSeconds:(this.field-1)*.72
   }
   get trackingGate(){return this.jumping||(this.deep&&!this.survey.id)}
-  get target(){return this.survey.object||(this.trackingGate?this.gate:zero)}
-  get timeScale(){return this.jumping?3.5:this.survey.id&&this.auto?2.5:this.survey.scale}
+  get target(){
+    if(this.trackingGate)return this.gate
+    if(this.deep)return this.survey.object
+    return this.trackingProbe?this.world.site:zero
+  }
+  get timeScale(){
+    if(this.jumping)return this.planetary||this.lowEnergy?5:3.5
+    if(this.auto&&this.trackingProbe)return this.distance>90?6:2
+    return this.survey.id&&this.auto?2.5:this.survey.scale
+  }
   get distance(){return this.p.distanceTo(this.target)}
   get fuelPercent(){return 100*this.fuel/initialFuel}
   get speed(){return this.v.length()}
-  get altitude(){return (this.p.clone().add(radial).length()-earthRadius)/1000}
+  get altitude(){return this.deep?null:this.p.clone().add(this.world.radial).length()/1000-this.world.eq}
   get closing(){return (this.target.dot(this.v)-this.p.dot(this.v))/Math.max(.001,this.distance)}
   get brakeAccel(){return 130000/(dryMass+this.fuel)}
   get safeDistance(){return Math.max(0,this.closing)**2/(2*this.brakeAccel)}
-  get orbitalSpeed(){return V().crossVectors(omega,this.p.clone().add(radial)).add(this.v).length()/1000}
+  get orbitalSpeed(){return this.deep?null:V().crossVectors(this.world.omega,this.p.clone().add(this.world.radial)).add(this.v).length()/1000}
+  setRoute(id){
+    if(!Object.hasOwn(worlds,id)||id===this.body||this.arrival||this.result||this.jumping)return false
+    this.destination=id
+    return true
+  }
   steer(x,y){
     this.aimYaw=normAngle(this.aimYaw-x)
     this.aimPitch=clamp(this.aimPitch+y,-1.55,1.55)
@@ -127,8 +154,23 @@ export class Flight{
   }
   disengage(){
     this.auto=this.jumping=false
+    this.lowEnergy=false
     this.stage=null
+    this.approach=null
+    this.observing=false
     this.survey.cancel()
+  }
+  visitProbe(){
+    if(this.deep||this.arrival||this.jumping||this.result)return
+    const stop=this.trackingProbe&&(this.auto||this.observing)
+    this.disengage()
+    this.trackingProbe=true
+    if(stop)return
+    // Stop on the near side, never cut through an array to reach a fixed mark.
+    const {site,standoff}=this.world
+    const approach=this.p.clone().sub(site).normalize()
+    this.approach=site.clone().addScaledVector(approach,standoff)
+    this.started=this.auto=this.assisted=true
   }
   inspect(id){
     if(!this.deep||this.jumping||this.arrival||this.result||!sites[id])return
@@ -144,15 +186,22 @@ export class Flight{
   }
   engage(){
     if(this.deep){this.jump();return}
+    if(this.planetary){this.visitProbe();return}
     this.started=true
-    const was=this.auto&&!this.jumping
+    const was=this.auto&&!this.jumping&&!this.trackingProbe
     this.disengage()
+    this.trackingProbe=false
     this.auto=!was
     this.assisted ||= this.auto
   }
   jump(){
+    if(this.arrival||this.result)return
     if(this.jumping){this.disengage();return}
     this.disengage()
+    this.trackingProbe=this.planetary
+    // A departure from the Earth observation satellite needs a dogleg around
+    // the gate hardware. Limit the intermediate burn before the second turn.
+    this.lowEnergy=this.body==='earth'&&this.p.distanceTo(this.world.site)<180
     this.survey.clear()
     this.started=this.auto=this.jumping=this.assisted=true
     const local=this.p.clone().sub(this.gate),normal=this.normal
@@ -161,6 +210,9 @@ export class Flight{
       this.stage=this.gate.clone().addScaledVector(normal,side<0?-285:285)
     }
     if(this.deep&&this.p.z< -430)this.survey.plan(this,this.stage||this.gate)
+    if(this.planetary&&this.p.z<0&&this.p.clone().projectOnPlane(exitAxis).length()<this.world.span+24){
+      this.stage=V(74,45,70)
+    }
   }
   cross(){
     const speed=Math.min(16,this.speed)
@@ -168,11 +220,16 @@ export class Flight{
     // centre crosses. Transport the old rim in ship coordinates until it clears.
     const inverse=this.q.clone().invert()
     this.departure={
+      body:this.body,
       center:this.gate.clone().sub(this.p).applyQuaternion(inverse),
-      motion:this.v.clone().applyQuaternion(inverse).multiplyScalar(this.jumping?3.5:1),
+      motion:this.v.clone().applyQuaternion(inverse).multiplyScalar(this.timeScale),
       rotation:inverse.multiply(new Quaternion().setFromUnitVectors(exitAxis,this.normal))
     }
-    this.deep=!this.deep
+    this.body=this.destination
+    this.destination=this.body==='earth'?'hole':'earth'
+    this.visited.add(this.body)
+    this.trackingProbe=this.planetary
+    this.link=0
     this.disengage()
     this.survey.clear()
     this.transits++
@@ -180,9 +237,12 @@ export class Flight{
     this.field=0
     // The gate matches the departure and arrival orbital velocities.
     if(this.deep)this.p.set(0,0,-233)
+    else if(this.planetary)this.p.copy(this.world.exit)
     // Emerge on the station side with the exit behind us, clear of the coils.
     else this.p.copy(earthExit)
-    this.v.copy(this.deep?V(0,0,-1):this.p.clone().normalize().negate()).multiplyScalar(speed)
+    // Planetary gates inject into a slow local inspection orbit rather
+    // than putting an unattended spacecraft on a fast collision course.
+    this.v.copy(this.deep?V(0,0,-1):this.p.clone().normalize().negate()).multiplyScalar(this.planetary?Math.min(speed,.48):speed)
     this.yaw=this.aimYaw=Math.atan2(-this.v.x,-this.v.z)
     this.pitch=this.aimPitch=Math.asin(this.v.y/Math.max(.001,speed))
     // Bank is relative to the ship. Retain it when transporting the flight frame.
@@ -204,15 +264,19 @@ export class Flight{
     if(this.stage&&this.p.distanceTo(this.stage)<18&&this.speed<12)this.stage=null
     const s=this.survey
     if(s.via.length&&this.p.distanceTo(s.via[0])<3&&this.speed<5)s.via.shift()
-    const offset=this.p.clone().sub(s.via[0]||this.stage||s.point||this.target)
+    const offset=this.p.clone().sub(s.via[0]||this.stage||s.point||this.approach||this.target)
     const d=offset.length()
     if(this.auto){
-      const aim=s.id?s.look(this.p):offset.clone().normalize().negate()
+      const aim=this.approach?this.world.site.clone().sub(this.p).normalize():s.id?s.look(this.p):offset.clone().normalize().negate()
       this.aimYaw=Math.atan2(-aim.x,-aim.z)
       this.aimPitch=Math.asin(clamp(aim.y,-.999,.999))
       if(s.id&&!s.via.length&&d<.08&&this.speed<.1){
         this.auto=false
         s.hold=true
+      }
+      if(this.approach&&d<.09&&this.speed<.14){
+        this.auto=false
+        this.observing=true
       }
     }else if(turn||rise)this.steer(turn*.96*dt*throttle,rise*.8*dt*throttle)
     // Damped attitude controller (RCS). Translational inertia has no passive drag.
@@ -226,16 +290,19 @@ export class Flight{
     this.roll+=track('z',this.spin.y*.22-this.roll,1.7)
     this.q.setFromEuler(new Euler(this.pitch,this.yaw,this.roll,'YXZ'))
     const acceleration=this.deep?tides:drift
-    const gravity=acceleration(this.p,this.v)
+    const gravity=acceleration(this.p,this.v,this.world)
     const force=V()
     const mass=dryMass+this.fuel
-    const controlled=this.auto||s.hold||k('Space')
+    const controlled=this.auto||s.hold||this.observing||k('Space')
     if(controlled){
       const target=V()
       if(this.auto){
         // Begin braking with margin for controller response. Approach the capture point slowly.
         const gap=Math.max(0,d-9)
-        const desired=s.id||s.via.length?Math.min(58,Math.sqrt(d*9),d*1.04):
+        const desired=this.approach?Math.min(15,Math.sqrt(d*8.4),d*.93):
+          s.id||s.via.length?Math.min(58,Math.sqrt(d*9),d*1.04):
+          this.planetary?this.stage?Math.min(20,Math.sqrt(d*8),d*.66):21:
+          this.lowEnergy?this.stage?Math.min(33,Math.sqrt(d*8),d*.53):27:
           this.stage?Math.min(100,Math.sqrt(d*10),d*.49):
           this.jumping?Math.min(124,Math.sqrt(32**2+10*d)):Math.min(86,Math.sqrt(gap*11),gap*.113)
         target.copy(offset).multiplyScalar(-desired/Math.max(.1,d))
@@ -266,7 +333,7 @@ export class Flight{
     const midV=this.v.clone().addScaledVector(first,dt*.5)
     const axial=this.p.clone().sub(this.gate).dot(this.normal)
     this.p.addScaledVector(midV,dt)
-    this.v.addScaledVector(acceleration(midP,midV).add(a),dt)
+    this.v.addScaledVector(acceleration(midP,midV,this.world).add(a),dt)
     this.time+=dt
     this.maxSpeed=Math.max(this.maxSpeed,this.speed)
     const delta=this.p.clone().sub(this.gate),z=delta.dot(this.normal)
@@ -275,18 +342,27 @@ export class Flight{
     // position near it cannot trigger the optical passage.
     const axialSpeed=this.v.dot(this.normal)
     const eta=-z/axialSpeed
-    const lead=this.jumping?2.52:.72
-    const bound=portalRadius-11
+    const lead=this.jumping?this.timeScale*.72:.72
+    const bound=this.aperture-11
     const hit=eta>0&&eta<lead&&delta.addScaledVector(this.v,eta).addScaledVector(this.normal,z).length()<bound
     this.field=hit?1-eta/lead:0
-    if(rho<portalRadius-11&&((axial>0&&z<=0)||(axial<0&&z>=0))){
+    if(rho<bound&&((axial>0&&z<=0)||(axial<0&&z>=0))){
       this.cross();return
     }
     if(this.deep&&!this.arrival)s.tick(this,dt)
-    if(this.deep&&s.impact(this.p))this.result='contactImpact'
-    else if(Math.abs(z)<22 && rho>=portalRadius-11 && rho<155)this.result='gateImpact'
-    else if(!this.deep&&this.p.length()<=30 && this.speed<=3)this.result='docked'
-    else if(!this.deep&&(this.p.length()<12 || stationImpact(this.p,this.orbitTime)))this.result='impact'
+    if(!this.deep&&!this.arrival&&!this.logs.has(this.body)){
+      const rel=this.world.site.clone().sub(this.p)
+      const locked=rel.length()<this.world.standoff+6&&this.speed<.65&&
+        rel.normalize().dot(V(0,0,-1).applyQuaternion(this.q))>.952
+      this.link=locked?Math.min(1,this.link+dt/3):0
+      if(this.link>=1)this.logs.add(this.body)
+    }
+    const contact=this.deep?s.impact(this.p):this.p.distanceTo(this.world.site)<this.world.span*.5+8
+    if(contact)this.result='contactImpact'
+    else if(this.planetary&&Math.abs(z)<35&&rho>135*this.world.scale&&rho<240*this.world.scale&&hitsOutrigger(this.body,this.p.clone().sub(this.gate)))this.result='gateImpact'
+    else if(Math.abs(z)<22*this.world.scale && rho>=bound && rho<155*this.world.scale)this.result='gateImpact'
+    else if(this.body==='earth'&&this.p.length()<=30 && this.speed<=3)this.result='docked'
+    else if(this.body==='earth'&&(this.p.length()<12 || stationImpact(this.p,this.orbitTime)))this.result='impact'
     else if(this.fuel<.001)this.result='fuel'
     else if(!this.deep&&this.p.length()>12000)this.result='away'
     if(this.result){this.burn.setScalar(0);this.power=0;this.disengage()}
