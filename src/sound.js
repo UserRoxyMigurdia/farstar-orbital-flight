@@ -7,7 +7,8 @@ export class Cabin {
     const c=this.ctx=new AudioContext()
     const output=this.master=c.createGain()
     output.gain.value=.34;output.connect(c.destination)
-    const noise=c.createBuffer(1,2*c.sampleRate,c.sampleRate)
+    // Longer than a complete transit, so the same shudder never repeats mid-flight.
+    const noise=c.createBuffer(1,8*c.sampleRate,c.sampleRate)
     const data=noise.getChannelData(0)
     for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
     const source=c.createBufferSource()
@@ -16,12 +17,21 @@ export class Cabin {
     low.type='lowpass';low.frequency.value=210
     const gain=this.turbine=c.createGain();gain.gain.value=0
     source.connect(low).connect(gain).connect(output)
-    // Narrow-band cabin resonance driven by the same broadband vibration.
-    // The envelope follows simulation time, including aborts, pauses and resets.
-    const body=this.body=c.createBiquadFilter()
-    body.type='bandpass';body.frequency.value=140;body.Q.value=1.4
-    const pressure=this.pressure=c.createGain();pressure.gain.value=0
-    source.connect(body).connect(pressure).connect(output)
+    // Two fixed hull modes. Keep the excitation low even on full manual thrust.
+    const damp=c.createBiquadFilter(),shell=c.createBiquadFilter()
+    for(const filter of [damp,shell]){
+      filter.type='lowpass';filter.frequency.value=136;filter.Q.value=-3
+    }
+    source.connect(damp).connect(shell)
+    function resonance(hz,q){
+      const mode=c.createBiquadFilter(),amount=c.createGain()
+      mode.type='bandpass';mode.frequency.value=hz;mode.Q.value=q
+      amount.gain.value=0
+      shell.connect(mode).connect(amount).connect(output)
+      return amount.gain
+    }
+    this.hull=resonance(52,2.6)
+    this.frame=resonance(96,3.1)
     source.start()
     const osc=this.vibration=c.createOscillator()
     osc.type='sine';osc.frequency.value=52
@@ -37,16 +47,23 @@ export class Cabin {
     if(!this.ctx)return
     const t=this.ctx.currentTime
     const intensity=Math.min(1.8,level)
+    // Fade the ordinary engine out before the aperture. Phase returns to
+    // -0.72 away from the gate, including an aborted approach or a reset.
+    const gate=Math.max(0,Math.min(1,(phase+.72)/.46))
+    const engine=paused?0:1-gate
+    const fade=(paused||gate>0) ? .04 : .096
+    this.turbine.gain.setTargetAtTime(engine*(.043+intensity*.91),t,fade)
+    this.vibeGain.gain.setTargetAtTime(engine*(.023+.104*intensity),t,.06)
+    this.vibration.frequency.setTargetAtTime(52+intensity*35,t,.097)
+    this.filter.frequency.setTargetAtTime(190+intensity*310,t,.13)
+
+    // Only the load changes. Let the vibration die with the eclipse, then
+    // slowly settle onto the exit orbit without a pitch sweep or a burst.
     const pulse=(center,width)=>Math.exp(-(((phase-center)/width)**2))
-    const load=pulse(-.06,.235),passing=pulse(.31,.41),exit=pulse(4.97,.26)
-    const gravity=pulse(2.84,.73),compression=pulse(3.53,.16)
-    const audible=paused?0:(1-.994*pulse(4.12,.52))*(1-.82*pulse(1.25,.44))
-    this.body.frequency.setTargetAtTime(91+610*load+69*gravity+385*exit,t,.053)
-    this.pressure.gain.setTargetAtTime(audible*(1.16*load+.48*passing+.48*gravity+1.25*exit),t,.045)
-    this.turbine.gain.setTargetAtTime(audible*(.043+intensity*.91+.48*passing+.68*compression+.64*exit),t,.096)
-    this.vibeGain.gain.setTargetAtTime(audible*(.023+.104*intensity+.16*passing+.10*gravity+.145*compression+.092*exit),t,.06)
-    this.vibration.frequency.setTargetAtTime(52+intensity*35+49*load-17*passing-19*gravity+16*exit,t,.097)
-    this.filter.frequency.setTargetAtTime(190+intensity*310+350*load+290*exit,t,.13)
+    const contact=pulse(.08,.6),shadow=pulse(2.88,.82),release=pulse(5.02,.49)
+    const load=paused?0:gate*(1-pulse(4.1,.55))*(1-.84*pulse(1.23,.46))
+    this.hull.setTargetAtTime(load*(.38+3.7*contact+3.2*shadow+2.45*release),t,.075)
+    this.frame.setTargetAtTime(load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
   }
   click(freq=750,duration=.074){
     if(!this.ctx||!this.enabled)return

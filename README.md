@@ -1,6 +1,6 @@
 # 远星 · 轨道交会与星门跃迁
 
-[下载轻量试玩包](https://github.com/UserRoxyMigurdia/farstar-orbital-flight/releases/latest)，解压后双击 **index.html** 即可离线游玩。仓库根目录的 **index.html** 是原始贴图版。两个版本都只需一个文件，建议使用支持 WebGL 2 且已开启硬件加速的 Chrome 或 Edge。
+[下载无损离线试玩包](https://github.com/UserRoxyMigurdia/farstar-orbital-flight/releases/latest)，解压后双击 **index.html** 即可离线游玩。压缩包只含这一个文件，与同版本仓库根目录的 **index.html** 完全一致，保留原始贴图、音效和全部玩法。建议使用支持 WebGL 2 且已开启硬件加速的 Chrome 或 Edge。
 
 ![远星七号与天枢空间站](preview.png)
 
@@ -10,7 +10,7 @@
 
 抵达后按住鼠标左键或右键环绕观察。仪表此时显示相对于返航星门的距离和速度。再按 **G** 返回地球，飞行时间和燃料余量会保留。触屏设备可用右上角的「星门」和「返航」按钮。
 
-穿过门面后，飞船会经历约 5.8 秒的跃迁。远方的景物先缩成一个光点，星尘掠过，巨大的暗面遮住视野。短暂的寂静后，目的地重新展开。返航时能透过星门看见正在旋转的天枢空间站。按 **M** 可以关闭舱内音效。
+穿过门面后，飞船会经历约 5.8 秒的跃迁。推进声在接近门面时淡去，只留下低沉的舱体振动。远方的景物先缩成一个光点，星尘掠过，巨大的暗面遮住视野。短暂的寂静后，目的地重新展开。返航时能透过星门看见正在旋转的天枢空间站。按 **M** 可以关闭舱内音效。
 
 ![穿越星门](passage.png)
 
@@ -68,6 +68,7 @@
 npm ci
 npm run build
 npm test
+npm run test:sound
 npm run test:browser
 node qa/transit.mjs
 node qa/touch.mjs
@@ -75,9 +76,9 @@ node qa/motion.mjs
 node qa/passage.mjs
 ```
 
-后五项使用本机 Chrome 和 Playwright 验证离线加载、飞行、交会、重开、星门往返、触屏操作和固定镜头下的环境动态。测试截图输出到 `qa/`。使用 `node qa/passage.mjs --first` 可检查前向相机穿门的连续画面。安装 FFmpeg 后可用 `node qa/preview.mjs` 重新录制演示。
+音效测试用 Chrome 离线渲染滑行和满推两种状态下的舱内音频，检查穿门时的高低频能量、暗面遮挡时的静默和出门后的推进声。后五项使用本机 Chrome 和 Playwright 验证离线加载、飞行、交会、重开、星门往返、触屏操作和固定镜头下的环境动态。测试截图输出到 `qa/`。使用 `node qa/passage.mjs --first` 可检查前向相机穿门的连续画面。安装 FFmpeg 后可用 `node qa/preview.mjs` 重新录制演示。
 
-使用 `npm run build:mini` 生成 `dist/远星-离线试玩.zip`。需要带 libwebp 的 FFmpeg，Windows 使用系统自带的 tar.exe，其他系统需安装 zip 和 unzip。小包将地球、云层和夜景贴图缩至 4096 像素宽，星空缩至 2048 像素，月球缩至 1024 像素。飞行模拟和跃迁效果与原始贴图版一致。
+使用 `npm run build:mini` 生成 `dist/远星-离线试玩.zip`。Windows 使用系统自带的 tar.exe，其他系统需安装 zip 和 unzip。构建时仅对完整的单文件游戏做 ZIP 无损压缩，保留所有内嵌资源及署名。打包后自动解压，逐字节比对通过才会替换旧包。
 
 ## 素材与许可
 

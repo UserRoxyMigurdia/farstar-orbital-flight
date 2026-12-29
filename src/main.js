@@ -89,7 +89,7 @@ async function start(){
     release()
     flight.jump()
     if(flight.jumping&&!view.first){world.reset();cam=0}
-    audio.click(flight.jumping?960:520)
+    audio.click(flight.jumping?112:88,.12)
   }
   function switchAudio(){
     audio.sound(!audio.enabled)
@@ -106,7 +106,9 @@ async function start(){
   }
   const camera=()=>setCamera((cam+1)%3)
   const bind=(id,fn)=>by(id).addEventListener('click',()=>{
-    audio.unlock();fn();audio.click();by(id).blur()
+    audio.unlock();fn()
+    if(fn!==jump&&fn!==mode&&fn!==switchAudio)audio.click()
+    by(id).blur()
   })
   bind('hold',pause)
   bind('sound',switchAudio)
