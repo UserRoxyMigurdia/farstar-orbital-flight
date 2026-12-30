@@ -59,6 +59,14 @@ try{
       rows.push({thrust,entry:worst(entry),exit:worst(exit),bass:Math.min(at(.2).bass,at(2.85).bass,at(5).bass),
         hush:at(4.1).rms,normal:at(6.3).rms,muted:at(7.1).rms})
     }
+    now=0
+    const radio=new Cabin()
+    radio.unlock()
+    now=.5;radio.radio(false)
+    now=1.5;radio.radio(true)
+    const signal=(await radio.ctx.startRendering()).getChannelData(0)
+    const peak=t=>signal.subarray(t*rate,(t+.05)*rate).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
+    if(peak(.5)<.005||peak(1.5)<.005||peak(1.61)<.005||peak(.78)>.0001)throw Error('Radio envelope')
     return rows
   },source)
   console.log('Entry/exit are worst high-to-bass ratios in dB. Other levels are dBFS.')

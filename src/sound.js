@@ -11,6 +11,7 @@ export class Cabin {
     const noise=c.createBuffer(1,8*c.sampleRate,c.sampleRate)
     const data=noise.getChannelData(0)
     for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+    this.staticBuffer=noise
     const source=c.createBufferSource()
     source.buffer=noise;source.loop=true
     const low=this.filter=c.createBiquadFilter()
@@ -64,6 +65,24 @@ export class Cabin {
     const load=paused?0:gate*(1-pulse(4.1,.55))*(1-.84*pulse(1.23,.46))
     this.hull.setTargetAtTime(load*(.38+3.7*contact+3.2*shadow+2.45*release),t,.075)
     this.frame.setTargetAtTime(load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
+  }
+  radio(reply){
+    if(!this.ctx||!this.enabled)return
+    // One carrier burst for transmission, a pair of short static bursts
+    // for a valid reply. Loss is audible as silence, not an extra cue.
+    const c=this.ctx
+    for(const delay of (reply?[0,.105]:[0])){
+      const t=c.currentTime+delay, length=reply?.068:.16
+      const src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain()
+      src.buffer=this.staticBuffer
+      filter.type='bandpass';filter.Q.value=2.5
+      filter.frequency.value=reply?2250:970
+      gain.gain.setValueAtTime(0,t)
+      gain.gain.linearRampToValueAtTime(.72,t+.007)
+      gain.gain.exponentialRampToValueAtTime(.0001,t+length)
+      src.connect(filter).connect(gain).connect(this.master)
+      src.start(t,reply?2+delay:1,length)
+    }
   }
   click(freq=750,duration=.074){
     if(!this.ctx||!this.enabled)return

@@ -60,6 +60,7 @@ export async function preparePlanets(u,loader,renderer,limit){
     u.linkMap.value=cache.get(next)||null
     if(f.planetary)updateOrbit(u.livePlanet.value,f.world,local.copy(f.p).add(camera.position),f.orbitTime)
     if(isOuterPort(next))updateOrbit(u.linkPlanet.value,worlds[next],f.arrival?local:worlds[next].exit,f.orbitTime)
+    if(f.preview)return // Keep the live flight’s loaded maps during an orbit preview.
     for(const [id,t] of cache){
       if(id!==f.body&&id!==next){t.dispose();cache.delete(id)}
     }

@@ -1,13 +1,17 @@
+import {accretion} from './accretion.js'
 import {passage} from './passage.js'
 
 // Schwarzschild lens in units of the horizon radius. Each camera ray is traced
-// in its orbital plane. The thin disk contributes at successive plane crossings.
+// in its orbital plane. Integrate emission and absorption along the curved ray.
 export const lensing=/* glsl */`
-uniform float orbitRadius, deep, aperture, animation, gateRadius;
+uniform float probePass, orbitRadius, deep, aperture, animation, gateRadius;
 uniform vec3 gatePos, gateNormal, gateRight, gateUp;
 uniform sampler2D eddies;
 uniform mat3 sight;
 uniform vec2 transitCentre;
+uniform mat3 holeFrame;
+uniform vec3 orbitOut,orbitAlong,apparentCentre,diskPole;
+uniform float orbitBeta,orbitGamma,diskStart,diskEnd,orbitTurns;
 
 // Keep the optical point spread inside the cell even at telescope magnification.
 vec3 fieldStars(vec2 p,float count,float cutoff,float sharpness){
@@ -21,9 +25,9 @@ vec3 fieldStars(vec2 p,float count,float cutoff,float sharpness){
   return tint*flux*(exp(-d)+.073*exp(-d*.16))*(1.-smoothstep(.012,.032,r2));
 }
 
-// Angular coordinates fixed to the antenna. Only escaped starlight is
-// occulted; the inner accretion flow and optical scatter remain in front.
-vec3 radioField(vec3 rd,vec3 background){
+// Faint background reference field in the antenna sight. A foreground
+// transit in the local experiment masks the entire distant scene.
+vec3 radioField(vec3 rd,vec3 background,float visible,inout float scatter){
   vec3 field=sight*rd;
   if(field.z<.90)return background;
   vec2 p=field.xy/field.z;
@@ -40,53 +44,21 @@ vec3 radioField(vec3 rd,vec3 background){
   float edge=length(vec2(v.x+.12*v.y,v.y*1.07))-.058;
   float pixel=max(.00007,frame.y*.0017);
   float pass=smoothstep(-pixel,pixel,edge);
-  return mix(background,(background+fieldLight)*pass+vec3(.008,.009,.013)*(1.-pass),fade);
+  // Extinct light cannot feed the subsequent lens-scatter pass.
+  scatter*=mix(1.,pass,fade);
+  return mix(background,(background+visible*fieldLight)*pass+vec3(.008,.009,.013)*(1.-pass),fade);
 }
 
-vec3 diskEmission(vec3 pos,float r,vec3 disk,vec3 radial,vec3 tangent,float b,float order){
-  vec3 direction=normalize(cross(disk,pos));
-  vec3 ex=normalize(cross(vec3(0.,0.,1.),disk));
-  vec3 ey=cross(disk,ex);
-  float a=atan(dot(pos,ey),dot(pos,ex))*.15915494;
-  float q=log(max(r,1.));
-  float rate=.014/pow(max(.91,r/3.),1.5);
-  // Two overlapping generations of eddies avoid indefinitely stretching the
-  // texture as neighbouring streamlines shear. Phase is continuous at wrap.
-  float age=animation/46.;
-  float t0=fract(age),t1=fract(age+.5);
-  float weight=t0*t0*(3.-2.*t0);
-  weight=4.*weight*(1.-weight);
-  float turn=t0*46.*rate;
-  vec2 uv=vec2(a+turn+q*.074,q*.96);
-  vec2 later=uv+vec2((t1-t0)*46.*rate+.314,.468);
-  // Differential rotation shears the turbulence into fine hot filaments.
-  vec2 scale=vec2(3.,.23);
-  float cloud=mix(textureLod(eddies,later*scale,1.2).r,textureLod(eddies,uv*scale,1.2).r,weight)-.5;
-  float shear=.021*cloud+.0028*sin(6.283185*(3.*a+animation*.019)+q*11.);
-  uv.y+=shear;
-  later.y+=shear;
-  float band=mix(textureLod(eddies,later,1.2).r,textureLod(eddies,uv,1.2).r,weight)-.5;
-  vec2 drift=vec2(.052*band,.006*band);
-  vec2 fine=vec2(3.,2.4);
-  float streak=mix(textureLod(eddies,later*fine+drift,2.1).r,textureLod(eddies,uv*fine+drift,2.1).r,weight)-.5;
-  float dust=textureLod(eddies,vec2(9.*a+animation*.073,q*5.8+shear),2.6).r-.5;
-  float ribbon=.5+.5*sin(152.*(q+shear)+band*2.2+streak*1.16);
-  float local=exp(1.78*band+1.14*streak+2.3*cloud+.53*dust+.14*ribbon);
-  // Direction-dependent Doppler factor and radial loss of flux.
-  float speed=sqrt(.5/max(1.,r-1.));
-  float los=dot(direction,cross(cross(radial,tangent),pos))*b*sqrt(1.-1./r)/r;
-  float gain=clamp(sqrt(max(.04,1.-1.5/r))/(1.+speed*los),.31,1.85);
-  float hot=pow(3.25/r,2.67)*gain*gain;
-  float temp=clamp(.68*pow(3.4/r,.61)*gain+.13+.24*(local-1.),.06,1.3);
-  vec3 col=mix(vec3(1.,.13,.035),vec3(1.,.49,.201),smoothstep(.12,.65,temp));
-  col=mix(col,vec3(1.,.912,.737),smoothstep(.59,1.14,temp));
-  float edge=smoothstep(2.79,3.49,r)*(1.-smoothstep(7.2,11.1,r+cloud));
-  return edge*col*hot*(1.1+local*2.32)*order;
-}
+${accretion}
 
-vec3 blackHole(vec3 rd){
-  vec3 radial=normalize(vec3(.17,-.009,1.));
-  vec3 disk=normalize(vec3(-.14,1.,.106));
+vec3 blackHole(vec3 observerRay,out float scatter){
+  scatter=0.;
+  vec3 radial=orbitOut,disk=diskPole;
+  // Inverse aberration of the direction to the source (past-directed ray).
+  float along=dot(observerRay,orbitAlong);
+  float invDoppler=orbitGamma*(1.-orbitBeta*along);
+  vec3 rd=(observerRay+orbitAlong*((orbitGamma-1.)*along-orbitGamma*orbitBeta))/invDoppler;
+  float receiver=1./(invDoppler*sqrt(1.-1./orbitRadius));
   float forward=-dot(rd,radial);
   vec3 perp=rd+forward*radial;
   float transverse=max(1.e-6,length(perp));
@@ -94,13 +66,28 @@ vec3 blackHole(vec3 rd){
   float u=1./orbitRadius;
   float b=orbitRadius*transverse*inversesqrt(1.-u);
   float v=forward/b;
-  float alpha=atan(dot(radial,disk),-dot(tangent,disk));
-  float phi=0.;
-  float h=.096;
+  vec3 normal=cross(radial,tangent);
+  float axisL=dot(normal,disk);
+  vec2 latitude=vec2(dot(radial,disk),dot(tangent,disk));
+  // Inertial basis for the rotating gas. Camera orientation does not
+  // enter these coordinates, including when looking through a portal.
+  vec3 axis=holeFrame*disk;
+  vec3 ex=normalize(cross(vec3(0.,0.,1.),axis));
+  vec3 ey=cross(axis,ex);
+  vec3 origin=holeFrame*radial,side=holeFrame*tangent;
+  mat2 basis=mat2(dot(origin,ex),dot(origin,ey),dot(side,ex),dot(side,ey));
+  float node=atan(latitude.x,-latitude.y);
+  // Per-pixel quadrature phase breaks up coherent stair-stepping in the
+  // near, grazing layers. It does not change from frame to frame.
+  float jitter=.44*(hash(gl_FragCoord.xy)-.5);
+  float h=min(.094,.025*b);
+  mat2 turn=mat2(cos(h),sin(h),-sin(h),cos(h));
+  vec2 angle=vec2(1.,0.);
+  float clockRate=turnsPerRad*inversesqrt(2.*orbitRadius*orbitRadius*orbitRadius);
+  float delay=0.;
   float escaped=0.;
   vec3 light=vec3(0.);
   float transmission=1.;
-  float ringGap=abs(b-2.59807621);
   // du/dphi = v, dv/dphi = 1.5*u*u-u. Fourth-order integration avoids
   // smearing the narrow secondary image close to the unstable photon orbit.
   for(int i=0;i<112;i++){
@@ -113,44 +100,66 @@ vec3 blackHole(vec3 rd){
     float v4=u4*(1.5*u4-1.);
     float nextU=u+h*v+h*h*(v1+v2+v3)/6.;
     float nextV=v+h*(v1+2.*v2+2.*v3+v4)/6.;
-    if(alpha<=phi+h){
-      float t=clamp((alpha-phi)/h,0.,1.);
-      float inv=mix(u,nextU,t)-.5*h*h*t*(1.-t)*v1;
-      if(inv>.086&&inv<.369){
-        float radius=1./inv;
-        vec3 hit=radial*cos(alpha)+tangent*sin(alpha);
-        light+=diskEmission(hit,radius,disk,radial,tangent,b,transmission);
-        transmission*=1.-.93*smoothstep(2.84,3.42,radius)*(1.-smoothstep(7.8,10.5,radius));
+    // Use shorter intervals only inside the flared emitting annulus.
+    // A grazing ray can traverse many segments, an inclined one can cut
+    // through the disk several times. All use the same transfer integral.
+    vec2 nextAngle=turn*angle;
+    float midU=clamp(u3,.1,.86);
+    float dt=h/(b*midU*midU*(1.-midU));
+    if(max(u,nextU)>.999/diskEnd && min(u,nextU)<1.001/diskStart){
+      float z0=dot(latitude,angle),z1=dot(latitude,nextAngle);
+      if(min(z0,z1)<.074 && max(z0,z1)>-.074){
+        vec2 xy=basis*(angle+nextAngle);
+        float az=atan(xy.y,xy.x)*turnsPerRad;
+        float slope=axisL*h*turnsPerRad;
+        // Suppress subpixel structure when seeing the far side through
+        // a compressed higher-order image.
+        float lod=v>=0.?0.:1.78*(1.-smoothstep(2.62,4.28,b));
+        // Align the sample lattice to the nearest midplane crossing.
+        // Anchoring it at the camera gives a moiré pattern when the far
+        // image is compressed into a few pixels. For coplanar rays the
+        // crossing is undefined, so retain the midpoint rule instead.
+        float crossing=node+3.14159265*floor((float(i)*h-node)*.31830989+.5);
+        int steps=probePass>.5?3:10;
+        float stepSize=1./float(steps);
+        float offset=.5+jitter;
+        if(v<0.&&length(latitude)>.09)offset=fract(crossing/(h*stepSize)+.5);
+        for(int j=0;j<10;j++){
+          if(j>=steps||transmission<.007)break;
+          float f=(float(j)+offset)*stepSize;
+          float inv=mix(u,nextU,f)-.5*h*h*f*(1.-f)*v1;
+          float z=mix(z0,z1,f);
+          if(abs(z)>.073||inv<1./diskEnd||inv>1./diskStart)continue;
+          float age=orbitTurns-(delay+dt*f)*clockRate;
+          float span=stepSize*h/(b*inv*inv*(1.-inv));
+          transferGas(inv,z,az+slope*(f-.5),age,b*axisL,receiver,span,lod,light,transmission);
+        }
       }
-      alpha+=3.14159265;
     }
     if(nextU<=0.){
-      phi+=h*clamp(u/(u-nextU),0.,1.);
+      angle=mix(angle,nextAngle,u/(u-nextU));
       escaped=1.;
       break;
     }
-    if(nextU>=1.||transmission<.06)break;
-    v=nextV;u=nextU;phi+=h;
+    if(nextU>=1.||transmission<.007)break;
+    v=nextV;u=nextU;angle=nextAngle;delay+=dt;
   }
-  vec3 dir=radial*cos(phi)+tangent*sin(phi);
+  vec3 dir=radial*angle.x+tangent*angle.y;
   vec3 sky=vec3(.001,.001,.002);
   if(escaped>.5){
-    vec2 s=spherical(dir);
+    vec2 s=spherical(normalize(holeFrame*dir));
     vec3 stars=texture2D(starMap,s).rgb;
     vec2 p=vec2(2.*s.x,s.y);
     sky+=vec3(.009,.011,.018)+pow(stars,vec3(1.36))*vec3(.26,.29,.4)
          +stellar(p,290.,.903,233.)*.52+stellar(p,171.,.949,260.)*.72;
-    sky=radioField(rd,sky)*transmission;
+    sky*=clamp(receiver*receiver,.48,1.85)*transmission;
   }
-  // Unresolved higher-order images and a small optical scattering halo.
-  vec3 hot=vec3(1.,.52,.193);
-  float side=.83-.31*tangent.x;
-  light+=hot*side*smoothstep(0.,.95,forward)*(.86*exp(-ringGap*117.)+.12*exp(-ringGap*14.)+.048*exp(-ringGap*3.1));
-  float equator=abs(dot(rd,disk));
-  float skyGlow=exp(-equator*10.)*exp(-b*.102)*.22;
-  light+=hot*skyGlow*smoothstep(1.8,3.68,b)*max(forward,0.);
-  light+=vec3(1.,.36,.098)*.105*exp(-abs(b-4.02)*1.53)*max(forward,0.)*side;
-  vec3 color=1.-exp(-light*1.43);
+  if(probePass>.5)return light+pow(max(sky,vec3(0.)),vec3(2.2));
+  scatter=light.r/(1.12+light.r);
+  // Compress the exposed disk without adding light to the shadow.
+  vec3 color=pow(max(light,vec3(0.))/(1.+light),vec3(.714));
+  color+=vec3(.107)*smoothstep(vec3(1.8),vec3(6.2),light);
+  if(deep>.5)return radioField(observerRay,sky+color,escaped*transmission,scatter);
   return sky+color;
 }
 
@@ -178,7 +187,7 @@ vec3 gateway(inout vec3 rd,inout bool remote){
     vec3 right=normalize(cross(facing,gateUp));
     vec3 up=cross(right,facing);
     vec2 image=vec2(dot(delta,right),dot(delta,up))/gateRadius;
-    vec2 bend=image*(.70+.062*r*r+.38*pow(r,8.)+waviness*r);
+    vec2 bend=image*((linkID==9.?1.02:.70)+.062*r*r+.38*pow(r,8.)+waviness*r);
     float approach=1.-smoothstep(5.,500.,abs(dot(gatePos,gateNormal)));
     vec2 axis=vec2(dot(rd,right),dot(rd,up));
     bend=mix(bend,axis/max(.4,dot(rd,facing)),approach*.92);
@@ -205,8 +214,13 @@ void main(){
   // near and far worlds share the screen. This also keeps shader size bounded.
   bool remote=phase>=0.;
   vec3 rgb=vec3(0.);
-  float coverage=1.,chromatic=0.;
-  if(!remote&&amount<1.)rgb=gateway(rd,remote);
+  float coverage=1.,chromatic=0.,scatter=0.;
+  if(probePass>.5){
+    // Equirectangular local radiance, independent of the viewing camera.
+    vec2 angle=coords*vec2(3.14159265,1.57079633);
+    rd=vec3(cos(angle.x)*cos(angle.y),sin(angle.y),sin(angle.x)*cos(angle.y));
+    remote=false; amount=0.;
+  }else if(!remote&&amount<1.)rgb=gateway(rd,remote);
   if(amount>0.){
     vec3 ray;
     float weight;
@@ -224,22 +238,28 @@ void main(){
   if(coverage>.0001){
     float id=remote?linkID:liveID;
     vec3 light;
-    if(id==9.)light=blackHole(rd);
+    if(id==9.)light=blackHole(rd,scatter);
     else if(id==3.)light=earthSky(rd);
     else{
       Planet w=livePlanet;
       if(remote)w=linkPlanet;
       light=solarSky(rd,w,remote);
     }
+    if(probePass>.5){
+      // The direct sun is sampled separately by a shadow-casting light.
+      if(id!=9.)light=pow(clamp(light,0.,1.),vec3(2.2));
+      gl_FragColor=vec4(light,1.);
+      return;
+    }
     if(remote&&id!=9.)light=stationOverlay(rd,light);
     vec3 tint=linkID==3.?vec3(.32,.52,.98):vec3(1.04,.63,.34);
     rgb+=coverage*mix(light,tint*dot(light,vec3(.4,.51,.09)),chromatic);
   }
-  gl_FragColor=vec4(rgb+(hash(gl_FragCoord.xy)-.5)*.008,1.);
+  gl_FragColor=vec4(rgb+(hash(gl_FragCoord.xy)-.5)*.008,liveID==9.?scatter*coverage:1.);
 }
 `
 
-// A tileable correlated texture provides disk structure without external imagery.
+// Correlated noise for the dust in the radio survey field.
 export function turbulence(){
   const n=1024,data=new Uint8Array(n*n)
   const sum=new Float32Array(n*n)

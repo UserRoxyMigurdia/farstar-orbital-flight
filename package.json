@@ -1,12 +1,13 @@
 {
   "name": "orbital-rendezvous",
-  "version": "2.0.0",
-  "description": "远星 · 太阳系巡航与轨道交会飞行游戏",
+  "version": "3.0.0",
+  "description": "远星 · 回声盲区 · 手动轨道飞行与深空调查",
   "scripts": {
-    "test": "node --test qa/physics.test.js qa/system.test.js",
+    "test": "node --test qa/physics.test.js qa/system.test.js qa/orbit.test.js",
     "build": "node build.mjs",
     "test:browser": "node qa/flight.mjs",
     "test:sound": "node qa/sound.mjs",
+    "test:orbit": "node qa/orbit.mjs",
     "test:survey": "node qa/survey.mjs",
     "test:solar": "node qa/solar.mjs",
     "build:mini": "node build.mjs && node qa/pack.mjs"

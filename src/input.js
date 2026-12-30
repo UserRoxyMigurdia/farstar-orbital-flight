@@ -2,7 +2,7 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
 
 // Keep each finger and the keyboard independent. A release only clears the
 // command if no other input source is still holding it.
-export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump,inspect,probe,external,resetView}){
+export function flightInputs({canvas,world,keys,press,unlock,paused,canMark,mark,steer,external,resetView}){
   const {view}=world
   const held=new Map(),pointers=new Map()
   const buttons=[...document.querySelectorAll('#touch [data-key]')]
@@ -29,6 +29,7 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
     for(const [id,codes] of held)if(typeof id==='number'&&codes.some(c=>labels.some(([el])=>command(el)===c)))hold(id)
     turning=!turning
     for(const [el,label] of labels)el.textContent=turning?el.dataset.label:label
+    toggle.textContent=turning?'平移':'转向'
     toggle.setAttribute('aria-pressed',String(turning))
     toggle.blur()
   })
@@ -64,15 +65,15 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
     unlock()
     canvas.setPointerCapture(e.pointerId)
     const x=e.clientX,y=e.clientY
-    const selected=!pointers.size&&e.button===0&&canJump()&&pick(x,y)
+    const selected=!pointers.size&&e.button===0&&canMark()&&pick(x,y)
     for(const other of pointers.values())other.selected=0
-    pointers.set(e.pointerId,{x,y,selected})
+    pointers.set(e.pointerId,{x,y,selected,aim:e.button===2||view.first})
   })
   canvas.addEventListener('pointermove',e=>{
     const point=pointers.get(e.pointerId)
     if(!point){
       if(!pointers.size&&e.pointerType==='mouse'){
-        canvas.style.cursor=!paused()&&canJump()&&pick(e.clientX,e.clientY)?'pointer':''
+        canvas.style.cursor=!paused()&&canMark()&&pick(e.clientX,e.clientY)?'pointer':''
       }
       return
     }
@@ -84,6 +85,8 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
       const before=Math.hypot(point.x-other.x,point.y-other.y)
       const after=Math.hypot(e.clientX-other.x,e.clientY-other.y)
       if(before>4&&after>4)zoom(before/after)
+    }else if(point.aim){
+      steer(dx,-dy)
     }else{
       external()
       view.yaw-=dx*.006
@@ -94,14 +97,12 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canJump,jump
   canvas.addEventListener('pointerup',e=>{
     const point=pointers.get(e.pointerId)
     pointers.delete(e.pointerId)
-    if(!paused()&&point?.selected&&canJump()&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<6){
-      if(point.selected==='gate')jump()
-      else if(point.selected==='probe')probe()
-      else inspect(point.selected)
+    if(!paused()&&point?.selected&&canMark()&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<6){
+      mark(point.selected)
     }
   })
   for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>pointers.delete(e.pointerId))
-  canvas.addEventListener('dblclick',()=>{if(!paused()&&canJump())resetView()})
+  canvas.addEventListener('dblclick',()=>{if(!paused()&&canMark())resetView()})
   canvas.addEventListener('wheel',e=>{
     if(!paused()&&!view.first)zoom(Math.exp(e.deltaY*.00085))
   },{passive:true})

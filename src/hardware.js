@@ -45,8 +45,10 @@ const wear=paint(1024,(c,w)=>{
     }
   }
 })
+const panelDepth=wear.clone()
+panelDepth.colorSpace=T.NoColorSpace
 function metal(color,metalness,roughness,extra={}){
-  return new T.MeshStandardMaterial({color,metalness,roughness,map:wear,bumpMap:wear,bumpScale:.022,roughnessMap:wear,...extra})
+  return new T.MeshStandardMaterial({color,metalness,roughness,map:wear,bumpMap:panelDepth,bumpScale:.038,roughnessMap:panelDepth,...extra})
 }
 const ivory=metal(0xe5dfd1,.19,.88), gray=metal(0xa5a197,.69,.76),
   pale=metal(0xbdbcb4,.37,.84), iron=metal(0x645e56,.72,.72), chrome=metal(0xb4b2a9,.86,.58),
@@ -125,7 +127,7 @@ const cells=paint(512,(c,w)=>{
     for(let k=1;k<6;k++)c.fillRect(i*64+k*10.66,j*w/18+.6,.71,w/18-1.2)
   }
 })
-const cellMat=new T.MeshStandardMaterial({map:cells,roughness:.25,metalness:.47})
+const cellMat=new T.MeshPhysicalMaterial({map:cells,roughness:.29,metalness:.31,clearcoat:.85,clearcoatRoughness:.12})
 export function makeStation(){
   const root=new T.Group()
   root.name='station'

@@ -1,5 +1,7 @@
+import {makeGas} from './accretion.js'
+import {holeOrbit,beta,gamma,period as gatePeriod,radial as orbitOut,prograde,shadow,diskInner,diskOuter,diskAt,orbitMatrix} from './blackhole.js'
 import * as T from 'three'
-import {earthRadius,radial,axis,up,rate,holeOrbit,portalRadius,gateCenter,earthExit} from './flight.js'
+import {earthRadius,radial,axis,up,rate,portalRadius,gateCenter,earthExit} from './flight.js'
 import {preparePlanets,planetShader} from './planets.js'
 import {lensing,turbulence} from './lensing.js'
 import {densityVolume} from './abyss.js'
@@ -182,6 +184,39 @@ vec3 earthSky(vec3 rd){
  return rgb;
 }
 `+planetShader+lensing
+// The sky pass stores compressed disk radiance in alpha before drawing
+// the local hardware. Filter that signal, so the glow follows the actual
+// lensed, partially obscured gas and never the outline of the shadow.
+const scatterFragment=/*glsl*/`
+varying vec2 coords;
+uniform sampler2D source;
+float halo(vec2 uv,float lod){
+  vec2 delta=.57*exp2(lod)/vec2(textureSize(source,0));
+  return .25*(textureLod(source,uv+delta,lod).a+textureLod(source,uv-delta,lod).a+
+              textureLod(source,uv+vec2(delta.x,-delta.y),lod).a+
+              textureLod(source,uv+vec2(-delta.x,delta.y),lod).a);
+}
+void main(){
+  vec2 uv=coords*.5+.5;
+  vec4 sample0=textureLod(source,uv,0.);
+  vec3 image=sample0.rgb;
+  float shift=log2(float(textureSize(source,0).y)/720.);
+  // Filter high-frequency sampling noise at native pixel scale. Leave the
+  // survey and background stars sharp where there is no gas.
+  vec2 dx=vec2(.67,0.)/vec2(textureSize(source,0));
+  vec2 dy=vec2(0.,.67)/vec2(textureSize(source,0));
+  vec4 local=.25*(textureLod(source,uv+dx+dy,0.)+textureLod(source,uv-dx-dy,0.)+
+                   textureLod(source,uv+dx-dy,0.)+textureLod(source,uv-dx+dy,0.));
+  image=mix(image,local.rgb,.66*smoothstep(.01,.16,local.a+sample0.a));
+  float core=textureLod(source,uv,1.6+shift).a;
+  float middle=halo(uv,3.2+shift);
+  float wide=halo(uv,5.4+shift);
+  float haze=halo(uv,6.9+shift);
+  vec3 glow=vec3(1.,.75,.57)*(.24*core+.246*middle)
+           +vec3(1.,.521,.225)*(.371*wide+.28*haze);
+  gl_FragColor=vec4(image+(1.-image)*glow,1.);
+}
+`
 export async function makeSky(scene,renderer,stationTexture){
   const loader=new T.TextureLoader()
   const limit=Math.min(renderer.capabilities.maxTextureSize,matchMedia('(pointer: coarse)').matches?4096:8192)
@@ -209,9 +244,12 @@ export async function makeSky(scene,renderer,stationTexture){
   u.transitCentre={value:new T.Vector2()}
   u.stationTexture={value:stationTexture}
   u.densityMap={value:densityVolume()}
+  u.gasMap={value:makeGas()}
   u.passes={value:[V(),V()]}
   for(const [k,val] of Object.entries({gatePos:V(),gateNormal:V(),gateRight:V(),gateUp:V(),orbitRadius:holeOrbit,
-    deep:0,animation:0,gateRadius:portalRadius,phase:-1,homeward:gateCenter.clone().normalize().negate(),aperture:0,eddies:grain}))u[k]={value:val}
+    holeFrame:new T.Matrix3(),orbitOut,orbitAlong:prograde,apparentCentre:shadow,diskPole:V(),
+    orbitBeta:beta,orbitGamma:gamma,diskStart:diskInner,diskEnd:diskOuter,orbitTurns:0,
+    probePass:0,deep:0,animation:0,gateRadius:portalRadius,phase:-1,homeward:gateCenter.clone().normalize().negate(),aperture:0,eddies:grain}))u[k]={value:val}
   ;['earthDay','earthNight','cloudMap','moonMap','starMap'].forEach((k,i)=>u[k]={value:textures[i]})
   for(const [key,v] of Object.entries({toSun:sun0.clone(),toMoon:moon0.clone(),radial:radial.clone(),earthRotation:new T.Matrix3(),toSpace:new T.Matrix3(),cameraRotation:new T.Matrix3(),frame:new T.Vector2(),clock:0})) u[key]={value:v}
   const surface=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
@@ -242,10 +280,13 @@ export async function makeSky(scene,renderer,stationTexture){
     u.gateRadius.value=flight.aperture
     mask.scale.setScalar(flight.world.scale)
     u.animation.value=timeVisual
+    u.orbitTurns.value=(time%gatePeriod)/gatePeriod
+    u.holeFrame.value.setFromMatrix4(orbitMatrix(time,m))
+    diskAt(time,u.diskPole.value)
     // The dark limb crosses the centre of the relay field 2.6 s after TX.
     const since=(flight.survey.phase+period/2-2.6)%period-period/2
     u.transitCentre.value.set(.021*since,.005*since)
-    u.deep.value=flight.deep?1:0
+    u.deep.value=flight.deep&&!flight.preview?1:0
     u.phase.value=flight.passageTime
     u.aperture.value=flight.field
     mask.position.copy(flight.gate).sub(flight.p)
@@ -268,6 +309,53 @@ export async function makeSky(scene,renderer,stationTexture){
     else u.radial.value.add(earthExit)
     u.radial.value.multiplyScalar(1/earthRadius)
     return u.toSun.value
+  }
+  // A low resolution sky pass supplies the PBR materials with real local
+  // reflections. Reuse a single filtered environment across hardware passes.
+  const probe=new T.Scene()
+  probe.add(surface.clone())
+  const hdr=renderer.extensions.has('EXT_color_buffer_float')
+  const target=new T.WebGLRenderTarget(256,128,{depthBuffer:false,type:hdr?T.HalfFloatType:T.UnsignedByteType})
+  target.texture.mapping=T.EquirectangularReflectionMapping
+  target.texture.wrapS=T.RepeatWrapping
+  let sampledBody='',sampledTime=-Infinity
+  draw.reflections=(camera,f)=>{
+    if(sampledBody!==f.body||Math.abs(sampledTime-f.orbitTime)>(f.preview?50:9)){
+      sampledBody=f.body
+      sampledTime=f.orbitTime
+      u.probePass.value=1
+      renderer.setRenderTarget(target)
+      renderer.render(probe,camera)
+      renderer.setRenderTarget(null)
+      u.probePass.value=0
+      target.texture.needsPMREMUpdate=true
+    }
+    return target.texture
+  }
+  // Only allocate a screen-sized mip chain while looking out from the
+  // black-hole orbit. The environment probe keeps the linear, unfiltered sky.
+  const diskImage=new T.WebGLRenderTarget(1,1,{
+    depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
+  })
+  const skyMaterial=surface.material
+  const optics=new T.ShaderMaterial({
+    depthWrite:false,depthTest:false,toneMapped:false,
+    uniforms:{source:{value:diskImage.texture}},
+    vertexShader:skyMaterial.vertexShader,fragmentShader:scatterFragment
+  })
+  const pixels=new T.Vector2()
+  draw.expose=camera=>{
+    if(u.liveID.value!==9){
+      surface.material=skyMaterial
+      if(diskImage.width!==1)diskImage.setSize(1,1)
+      return
+    }
+    renderer.getDrawingBufferSize(pixels)
+    diskImage.setSize(pixels.x,pixels.y)
+    renderer.setRenderTarget(diskImage)
+    renderer.render(probe,camera)
+    renderer.setRenderTarget(null)
+    surface.material=optics
   }
   draw.load=planetary.load
   return draw

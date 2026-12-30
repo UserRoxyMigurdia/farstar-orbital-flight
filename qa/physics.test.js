@@ -1,3 +1,6 @@
+import {codes,direct,campaign} from './inputs.mjs'
+import {sites,beam,wreck} from '../src/survey.js'
+import {required} from '../src/research.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Flight,stepSize,radial,omega,mu,stationFrame,passageSeconds} from '../src/flight.js'
@@ -13,10 +16,10 @@ test('the orbit moves before launch without changing propellant or mission time'
   assert.ok(Math.abs(f.orbitTime-18)<1e-7)
   assert.equal(f.time,0)
   assert.equal(f.fuel,fuel)
-  assert.equal(f.distance,1500)
-  f.engage()
-  run(f,75)
-  assert.equal(f.result,'docked')
+  assert.equal(f.mark,'gate')
+  assert.equal(f.distance,f.p.distanceTo(f.gate))
+  assert.equal(f.p.length(),1500)
+  assert.equal(f.result,'')
 })
 test('fixed upper arrays and lower radiators share the tilted habitat frame',()=>{
   const {tilt,roll,depth}=stationFrame
@@ -42,42 +45,68 @@ test('coasting conserves specific energy in the inertial frame',()=>{
  assert.equal(m,f.fuel)
  assert.ok(f.speed>3)
 })
-test('thrust consumes propellant, release coasts and braking stops relative motion',()=>{
+test('Space is an instrument trigger and never brakes a coasting ship',()=>{
  const f=launch()
  run(f,5,'KeyW')
  assert.ok(f.speed>34&&f.speed<36)
  const m=f.fuel,v=f.speed
- run(f,3)
- assert.ok(m<2400)
- assert.equal(m,f.fuel)
+ run(f,4,'Space')
+ assert.equal(f.fuel,m)
  assert.ok(Math.abs(f.speed-v)<.1)
- run(f,5,'Space')
- assert.ok(f.speed<.01&&f.fuel<m)
+ run(f,3,'KeyS')
+ assert.ok(f.speed<21&&f.speed>18&&f.fuel<m)
 })
-test('manual approach and braking can reach the capture volume',()=>{
+test('marking any target and changing route are inert even while moving',()=>{
+  for(const body of ['earth','mars','hole']){
+    const subject=launch(),reference=launch()
+    for(const f of [subject,reference]){
+      f.body=body;f.p.set(200,200,1500)
+      run(f,2,'KeyA','KeyW')
+    }
+    for(const target of ['gate','probe','port','axis','relay','wreck']){
+      subject.designate(target)
+      run(subject,1)
+      run(reference,1)
+    }
+    assert.ok(subject.setRoute('saturn'))
+    run(subject,6);run(reference,6)
+    for(const field of ['p','v','q','fuel','time','body'])assert.deepEqual(subject[field],reference[field])
+  }
+})
+test('station lock needs a held command, front alignment, low drift and axial clearance',()=>{
+  const f=launch()
+  f.designate('port')
+  f.p.z=20
+  run(f,10)
+  assert.equal(f.result,'')
+  run(f,1.8,'Space')
+  assert.ok(f.link>.85)
+  run(f,.1)
+  assert.equal(f.link,0)
+  f.p.x=6;run(f,2.2,'Space')
+  assert.equal(f.result,'')
+  f.p.x=0;f.v.z=-1;run(f,2.1,'Space')
+  assert.equal(f.result,'')
+  f.v.setScalar(0);run(f,.45,'ArrowLeft')
+  run(f,2.3,'Space')
+  assert.equal(f.result,'')
+  f.reset()
+  f.started=true;f.p.z=22
+  run(f,3,'Space')
+  assert.equal(f.result,'')
+  f.designate('port')
+  run(f,2.1,'Space')
+  assert.equal(f.result,'docked')
+  assert.ok(f.undock())
+  assert.equal(f.result,'')
+  assert.equal(f.fuelPercent,100)
+})
+test('a recorded sequence can burn, coast, counter-thrust and dock from spawn',()=>{
  const f=launch()
- while(f.distance>f.safeDistance+4&&f.time<60)run(f,.025,'KeyW')
- run(f,15,'Space')
+ f.designate('port')
+ replay(f,direct)
  assert.equal(f.result,'docked')
- assert.ok(f.speed<=3&&f.distance<=30)
-})
-test('automated rendezvous, from initial position and after a lateral burn',()=>{
- for(const change of [false,true]){
-   const f=launch()
-   if(change)run(f,4,'KeyA','KeyE')
-   f.engage()
-   run(f,80)
-   assert.equal(f.result,'docked')
-   assert.ok(f.speed<=3&&f.distance<=30&&f.fuel>0)
- }
-})
-test('manual commands disengage the flight controller',()=>{
- const f=launch()
- f.engage()
- run(f,1)
- run(f,.1,'KeyQ')
- assert.equal(f.auto,false)
- assert.ok(f.v.y<0)
+ assert.ok(f.speed<.5&&f.distance<=30)
 })
 test('high-speed collision with main hub and panel',()=>{
  const f=launch()
@@ -102,23 +131,6 @@ test('propellant depletion and leaving the operating area end the flight',()=>{
  f.reset();assert.equal(f.result,'');assert.equal(f.fuel,2400)
 })
 
-test('gate guidance goes both ways without resetting the flight and can still dock',()=>{
-  const f=launch()
-  f.jump();run(f,6)
-  assert.ok(f.jumping)
-  run(f,17)
-  assert.ok(f.deep&&!f.jumping)
-  assert.equal(f.transits,1)
-  const fuel=f.fuel,time=f.time
-  run(f,4,'KeyD')
-  assert.ok(f.fuel<fuel&&f.p.x>1)
-  f.jump();run(f,16)
-  assert.equal(f.transits,2)
-  assert.ok(!f.deep&&!f.result&&f.time>time&&f.fuel<fuel)
-  f.engage();run(f,75)
-  assert.equal(f.result,'docked')
-  f.reset();assert.ok(!f.deep&&!f.transits&&!f.jumping)
-})
 test('coasting manually through the clear aperture enters the observation orbit',()=>{
   const f=launch()
   f.p.copy(f.gate).addScaledVector(f.normal,60)
@@ -127,7 +139,7 @@ test('coasting manually through the clear aperture enters the observation orbit'
   assert.equal(f.result,'')
   assert.equal(f.deep,true)
   assert.equal(f.transits,1)
-  assert.ok(!f.auto&&f.speed>0)
+  assert.ok(f.speed>0)
 })
 test('striking the gate frame ends the flight while passing outside does not',()=>{
   for(const radius of [125,180]){
@@ -140,15 +152,6 @@ test('striking the gate frame ends the flight while passing outside does not',()
     assert.ok(!f.deep)
   }
 })
-test('control input and the gate command can both cancel approach',()=>{
-  const f=launch()
-  f.jump();run(f,.5);f.jump()
-  assert.ok(!f.jumping&&!f.auto)
-  f.jump();run(f,.5);run(f,.1,'Space')
-  assert.ok(!f.jumping&&!f.auto)
-})
-
-
 test('the passage builds only for a projected transit, not a flyby or a hold',()=>{
   const f=launch()
   f.p.copy(f.gate).addScaledVector(f.normal,15)
@@ -163,24 +166,6 @@ test('the passage builds only for a projected transit, not a flyby or a hold',()
   f.v.copy(f.normal).multiplyScalar(-30)
   run(f,.05)
   assert.ok(f.field>0)
-})
-test('exit remains behind the pilot and the approach and exit clocks meet',()=>{
-  const f=launch(),keys=new Set()
-  for(let trip=0;trip<2;trip++){
-    f.jump()
-    let prior
-    for(let n=0;n<3600&&f.transits===trip;n++){
-      prior=f.passageTime
-      f.advance(keys)
-    }
-    assert.equal(f.transits,trip+1)
-    assert.ok(prior<0&&prior>=-stepSize)
-    assert.equal(f.passageTime,0)
-    assert.ok(f.p.clone().sub(f.gate).dot(f.v)>0)
-    assert.ok(f.departure.motion.length()>0)
-    run(f,passageSeconds+.1)
-    assert.equal(f.arrival,0)
-  }
 })
 test('all six thrust axes support fine and boosted commands independently',()=>{
   for(const [key,axis,sign] of [['KeyW','z',-1],['KeyS','z',1],['KeyA','x',-1],['KeyD','x',1],['KeyE','y',1],['KeyQ','y',-1]]){
@@ -205,72 +190,130 @@ test('simultaneous jets spend propellant per bank without turning the ship',()=>
   assert.ok(Math.abs(f.aimYaw-.0144)<1e-6)
 })
 
-function flyUntil(f,done){
-  const keys=new Set()
-  for(let n=0;n<60/stepSize&&!f.result&&!done();n++)f.advance(keys)
-  assert.equal(f.result,'')
-  assert.ok(done(),'guidance timed out')
+function replay(f,tape){
+  for(const [count,held] of tape)run(f,count*stepSize,...[...held].map(k=>codes[k]))
 }
-function observationOrbit(){
+test('roll is a pilot command and stays set without steering input',()=>{
+ const f=launch()
+ run(f,1,'Comma')
+ run(f,2)
+ assert.ok(Math.abs(f.roll-.88)<.001)
+ run(f,1,'Period')
+ run(f,2)
+ assert.ok(Math.abs(f.roll)<.001)
+})
+test('both directions of transit preserve local velocity including side slip',()=>{
+ for(const sign of [-1,1]){
+   const f=launch()
+   f.p.copy(f.gate).addScaledVector(f.normal,sign*.01)
+   f.v.copy(f.normal).multiplyScalar(-sign*61).add(new Vector3(4,-2,0))
+   const v=f.localSpeed
+   run(f,stepSize)
+   assert.equal(f.body,'hole')
+   assert.ok(v.distanceTo(f.localSpeed)<.003)
+   assert.ok(f.p.clone().sub(f.gate).dot(f.v)>0)
+   const p=f.p.clone(),fuel=f.fuel
+   run(f,passageSeconds,'KeyW')
+   assert.ok(f.p.distanceTo(p)<.01)
+   assert.equal(fuel,f.fuel)
+ }
+})
+test('recording an optical link needs a stable manual exposure',()=>{
+ const f=launch()
+ f.body='hole';f.designate('wreck');f.p.copy(wreck);f.p.z+=23
+ run(f,5)
+ assert.equal(f.link,0)
+ run(f,1,'Space')
+ assert.ok(f.link>.3)
+ run(f,.35,'Space','KeyA')
+ assert.equal(f.link,0)
+ f.v.setScalar(0)
+ run(f,3,'Space')
+ assert.ok(f.book.has('wreck'))
+ f.reset()
+ assert.ok(f.book.has('wreck'))
+ assert.equal(f.link,0)
+ assert.equal(f.survey.elapsed,0)
+})
+function axisPoint(){
+ const f=launch()
+ f.body='hole';f.designate('axis')
+ f.p.copy(sites[2])
+ f.yaw=f.aimYaw=Math.atan2(-beam.x,-beam.z)
+ f.pitch=f.aimPitch=Math.asin(beam.y)
+ return f
+}
+test('a 47 s reply is observable but never logged without holding for the entire pulse',()=>{
+ const f=axisPoint()
+ run(f,29)
+ assert.equal(f.survey.returned,false)
+ assert.equal(f.book.entries.size,0)
+ run(f,f.survey.until+1,'Space');run(f,.5);run(f,2,'Space')
+ assert.equal(f.book.entries.size,0)
+ // Never assume the ship can hover on the measurement line for two
+ // orbits of the pulse clock. Isolate the two integrations below.
+ assert.ok(f.p.distanceTo(sites[2])>1)
+ f.p.copy(sites[2]);f.v.setScalar(0)
+ run(f,f.survey.until+3,'Space')
+ assert.ok(f.book.has('shadow'))
+ f.p.copy(sites[2]);f.v.setScalar(0)
+ f.p.x+=8
+ run(f,f.survey.until+3,'Space')
+ assert.ok(f.book.has('clear'))
+ assert.equal(f.survey.returned,true)
+})
+test('both sets of evidence, position, receiver tuning and exposure are necessary',()=>{
+ const f=axisPoint()
+ f.p.x+=8
+ for(const id of required.slice(1))f.book.add(id,0)
+ f.book.tune(8)
+ run(f,5,'Space')
+ assert.ok(!f.book.has('voice'))
+ f.book.add('jupiter',0);f.book.tune(-1)
+ run(f,4.1,'Space')
+ assert.ok(!f.book.has('voice'))
+ f.book.tune(1);f.p.x-=8
+ run(f,5,'Space')
+ assert.ok(!f.book.has('voice'))
+ f.p.x+=8
+ run(f,4.1,'Space')
+ assert.ok(f.book.has('voice'))
+})
+test('a manual campaign can be completed in one sortie',()=>{
+ const f=launch()
+ for(const [name,tape] of Object.entries(campaign)){
+   const id=name.split('-')[1]
+   if(id&&id.length>1)assert.ok(f.setRoute(id))
+   else f.designate(({wreck:'wreck',relay:'relay',onAxis:'axis',offAxis:'axis',voice:'axis',dock:'port'})[name]||'probe')
+   if(name==='voice')f.book.tune(8)
+   replay(f,tape)
+   if(id&&id.length>1)assert.equal(f.body,id)
+   assert.equal(f.result,name==='dock'?'docked':'')
+ }
+ assert.ok(f.book.delivered)
+ assert.equal(f.book.count,2)
+ assert.equal(f.transits,5)
+ assert.ok(f.fuel>0)
+})
+
+test('a logbook stores evidence, not a running spacecraft or a partial exposure',()=>{
   const f=launch()
-  f.jump()
-  flyUntil(f,()=>f.deep&&!f.arrival)
-  return f
-}
-function visit(f,id){
-  f.inspect(id)
-  assert.ok(f.auto&&f.survey.id===id)
-  flyUntil(f,()=>f.survey.hold)
-  assert.ok(f.speed<.1&&f.p.distanceTo(f.survey.point)<.1)
-}
-test('each survey site is reachable from the gate and supports a guided return',()=>{
-  for(const id of [1,2,3]){
-    const f=observationOrbit()
-    visit(f,id)
-    if(id===3)run(f,3)
-    f.jump()
-    flyUntil(f,()=>!f.deep&&!f.arrival)
-    assert.equal(f.transits,2)
-    assert.equal(f.survey.id,0)
-    assert.equal(f.survey.ready,id===3)
-  }
-})
-test('47 s relay acknowledgements fail on the antenna axis and recover off axis',()=>{
-  const f=observationOrbit(),s=f.survey
-  let previous
-  for(const id of [1,2,1]){
-    visit(f,id)
-    assert.equal(s.blocked,id===2)
-    run(f,s.until+2.5)
-    assert.equal(s.returned,null)
-    run(f,.2)
-    assert.equal(s.returned,id!==2)
-    if(previous)assert.ok(Math.abs(s.elapsed-previous-47)<stepSize)
-    previous=s.elapsed
-  }
-})
-test('manual thrust interrupts the 04 optical transfer and restart erases recovered data',()=>{
-  const f=observationOrbit()
-  f.inspect(3)
-  flyUntil(f,()=>f.survey.download>.2)
-  run(f,.4,'KeyE')
-  assert.ok(!f.auto&&!f.survey.hold)
-  assert.equal(f.survey.download,0)
-  visit(f,3)
-  run(f,3)
-  assert.ok(f.survey.ready)
-  f.reset()
-  assert.equal(f.survey.download,0)
-  assert.equal(f.survey.elapsed,0)
-  assert.equal(f.survey.returned,null)
-  assert.equal(f.survey.id,0)
-})
-test('manual steering cancels accelerated waiting and releases position hold',()=>{
-  const f=observationOrbit()
-  visit(f,1)
-  f.inspect(1)
-  assert.equal(f.timeScale,8)
-  run(f,.1,'ArrowLeft')
-  assert.ok(!f.auto&&!f.survey.wait&&!f.survey.hold)
-  assert.equal(f.timeScale,1)
+  const memory=new Map()
+  const store={setItem:(k,v)=>memory.set(k,v),getItem:k=>memory.get(k)}
+  f.book.add('wreck',12,'test')
+  f.book.tune(5)
+  run(f,5,'KeyW')
+  f.book.save(store)
+  const b=new Flight()
+  b.book.load(store)
+  assert.equal(b.speed,0)
+  assert.equal(b.link,0)
+  assert.ok(b.book.has('wreck'))
+  assert.equal(b.book.frequency,1425)
+  b.book.clear()
+  b.book.save(store)
+  const fresh=new Flight()
+  fresh.book.load(store)
+  assert.equal(fresh.book.entries.size,0)
+  assert.equal(fresh.book.frequency,1420)
 })

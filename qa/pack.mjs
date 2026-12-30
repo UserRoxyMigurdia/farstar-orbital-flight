@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const dist=join(root,'dist')
-const output=join(dist,'远星-离线试玩.zip')
+const output=join(dist,'远星-回声盲区-手动飞行.zip')
 const entry=join(root,'index.html')
 const html=readFileSync(entry)
 const options={windowsHide:true,maxBuffer:html.length+1024*1024}
@@ -36,7 +36,7 @@ try{
   if(list.toString().trim()!=='index.html'||!copy.equals(html)||!copy.equals(readFileSync(entry)))throw Error('ZIP verification failed')
   const bytes=statSync(join(tmp,'game.zip')).size
   renameSync(join(tmp,'game.zip'),output)
-  console.log('Verified dist/远星-离线试玩.zip ('+(bytes/1048576).toFixed(2)+' MiB, index.html only, byte-for-byte identical)')
+  console.log('Verified dist/远星-回声盲区-手动飞行.zip ('+(bytes/1048576).toFixed(2)+' MiB, index.html only, byte-for-byte identical)')
 }finally{
   for(const name of ['index.html','game.zip']){
     try{unlinkSync(join(tmp,name))}catch(err){if(err.code!=='ENOENT')throw err}

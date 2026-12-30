@@ -1,48 +1,25 @@
-import {chromium} from 'playwright'
-import {pathToFileURL} from 'node:url'
-import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
-const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--disable-background-timer-throttling']})
-const page=await browser.newPage({offline:true,viewport:{width:1600,height:900}})
-const errors=[]
-page.on('pageerror',e=>errors.push(e.message))
-page.on('console',m=>{if(m.type()==='error'){errors.push(m.text().slice(0,600));console.log(m.text().slice(0,900))}})
-const shot=name=>page.screenshot({path:'qa/'+name+'.png'})
-const wait=ms=>page.waitForTimeout(ms)
-const key=k=>page.keyboard.press(k)
-const region=key=>page.locator('body[data-region="'+key+'"]').waitFor({state:'attached',timeout:40000})
-try{
- await page.goto(pathToFileURL(resolve('index.html')).href,{timeout:60000})
- await region('earth')
- await wait(920)
- await shot('departure')
- await page.mouse.click(577,273)
- await page.waitForFunction(()=>document.querySelector('#mode').innerText.includes('星门引导'),{},{timeout:2000})
- await wait(1600)
- await shot('towards')
- await wait(2440)
- await shot('aperture')
- await region('hole')
- await wait(2100)
- await shot('hole')
- const fps=await page.evaluate(()=>new Promise(resolve=>{const st=performance.now();let n=0;function cb(t){++n;if(t>st+2200)resolve(n*1000/(t-st));else requestAnimationFrame(cb)}requestAnimationFrame(cb)}))
- console.log('hole fps',fps)
- await key('c')
- await wait(360)
- await shot('tailHole')
- await key('c')
- await wait(320)
- await shot('camHole')
- await key('c')
- await key('Escape')
- await wait(200)
- await shot('returnMenu')
- await page.locator('#route').click()
- await wait(1640)
- await shot('return')
- await region('earth')
- await wait(1600)
- await shot('home')
- assert.deepEqual(errors,[])
- console.log('Round trip PASS')
-}finally{await browser.close()}
+import {run} from './browser.mjs'
+import {travel} from './inputs.mjs'
+await run(async({p,mark,ticks,play,shot,region,val,key})=>{
+  await p.mouse.click(396,230)
+  await ticks(600)
+  assert.equal(await val('fuel'),'100.0')
+  await key('c')
+  for(const [name,tape] of Object.entries(travel)){
+    await mark('gate')
+    await play(tape.slice(0,-1))
+    const speed=+await val('velocity')
+    const left=tape.at(-1)[0]
+    await ticks(left-890)
+    await shot('rim-'+name)
+    await ticks(430)
+    assert.equal(await region(),'passage')
+    await shot('passage-'+name)
+    await ticks(460)
+    assert.equal(await region(),name.split('-')[1])
+    assert.ok(Math.abs(speed-Number(await val('velocity')))<.3)
+    await shot(name)
+  }
+  console.log('Manual gate round trip PASS')
+})

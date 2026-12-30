@@ -110,21 +110,27 @@ const lining=paint(1024,(c,n)=>{
   g.addColorStop(0,'#190e080a');g.addColorStop(.34,'#120e0a87');g.addColorStop(1,'#000000ed')
   c.fillStyle=g;c.fillRect(0,0,n,n)
 })
+// Height and roughness contain linear data. Sharing the image preserves
+// the machining grain without applying the paint's sRGB transfer twice.
+const grain=machined.clone()
+grain.colorSpace=T.NoColorSpace
+const brushed={map:machined,bumpMap:grain,bumpScale:.014,roughnessMap:grain}
 export const finish={
-  alloy:mat(0xaab0b5,.88,.35,{map:machined}),
-  nickel:mat(0xe7dfd2,.93,.27,{map:machined}),
-  graphite:mat(0x252729,.62,.59,{map:machined}),
-  burnt:mat(0x66554b,.78,.47,{map:machined}),
+  alloy:mat(0xaab0b5,.88,.35,brushed),
+  nickel:mat(0xe7dfd2,.93,.27,brushed),
+  graphite:mat(0x252729,.62,.59,brushed),
+  burnt:mat(0x66554b,.78,.47,brushed),
   dark:mat(0x121315,.28,.75),
-  tile:mat(0xe5e2d8,.21,.63,{map:machined}),
+  tile:mat(0xe5e2d8,.21,.63,brushed),
   foil:mat(0xe99c34,.85,.32,{normalMap:pleats,normalScale:new T.Vector2(.89,.89)}),
   silver:mat(0xbec0ba,.83,.34,{normalMap:pleats,normalScale:new T.Vector2(.63,.63)}),
   wrap:mat(0xf5f2e9,.093,.79,{normalMap:pleats,normalScale:new T.Vector2(.154,.154),map:fabric}),
   shroud:mat(0x393a39,.35,.67,{normalMap:pleats,normalScale:new T.Vector2(.42,.42),map:fabric}),
   rails:mat(0xbc8a47,.66,.45),
   ink:mat(0xf7f8f4,.09,.68,{map:stencil,alphaTest:.53,side:T.DoubleSide}),
-  glass:mat(0x0b141f,.62,.12),
-  array:mat(0xf6ffff,.51,.36,{map:cells,side:T.DoubleSide}),
+  glass:new T.MeshPhysicalMaterial({color:0x0c1827,metalness:.12,roughness:.12,ior:1.51,clearcoat:1,clearcoatRoughness:.042}),
+  array:new T.MeshPhysicalMaterial({map:cells,metalness:.28,roughness:.36,side:T.DoubleSide,
+    clearcoat:.88,clearcoatRoughness:.12,ior:1.47}),
   liner:mat(0x453e39,.54,.63,{map:lining,side:T.BackSide}),
   stripe:mat(0xa9381b,.37,.56),
 }

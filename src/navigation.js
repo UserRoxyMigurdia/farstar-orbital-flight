@@ -1,3 +1,5 @@
+import {holeOrbit} from './blackhole.js'
+import {experiments} from './research.js'
 import {routes,worlds,orbitSpeed} from './system.js'
 import {by} from './hud.js'
 import chart from '../assets/chart.jpg'
@@ -145,14 +147,15 @@ export function navigation(f,world,actions){
     if(busy)return
     selected=w
     const here=current(),hole=w.id==='hole'
+    by('chartPrediction').hidden=!hole
     text('targetName',w.name)
     text('targetCode',english[w.index-1].toUpperCase())
     for(const [i,el] of buttons.entries()){
       const item=routes[i]
       el.setAttribute('aria-pressed',String(item===w))
-      el.lastChild.textContent=item===f.world?'当前':f.logs.has(item.id)?'已记录':item.id===f.destination?'已连接':f.visited.has(item.id)?'已抵达':''
+      el.lastChild.textContent=item===f.world?'当前':f.book.has(item.id)?'已记录':item.id===f.destination?'已连接':f.visited.has(item.id)?'已抵达':''
     }
-    const facts=hole?[['观测半径','15.6 Rs'],['中继周期','47 s'],['星门口径','228 m']]:
+    const facts=hole?[['观测半径',holeOrbit.toFixed(2)+' Rs'],['中继周期','47 s'],['星门口径','228 m']]:
       [['轨道高度',fmt(w.height)+' km'],['环绕速度',orbitSpeed(w).toFixed(2)+' km/s'],['星门口径',fmt(228*w.scale)+' m']]
     by('navFacts').replaceChildren(...facts.map(([label,value])=>{
       const row=document.createElement('div'),number=document.createElement('b')
@@ -162,11 +165,11 @@ export function navigation(f,world,actions){
     }))
     text('orbiterName',hole?'深空中继台':w.satellite+'  /  '+w.task)
     text('missionCode',w.code)
-    text('missionText',hole?'追踪中继台的回执，在天线轴线上观星，寻找失联的远星 04。':'跨度约 '+w.span+' m　'+w.hardware)
-    by('logText').hidden=!f.logs.has(w.id)
-    text('logText',f.logs.has(w.id)?w.record:'')
-    by('selectRoute').hidden=here
-    text('depart',here?(hole?'继续调查':f.trackingProbe&&(f.auto||f.observing)?'解除引导':'接近卫星'):'引导穿门　G')
+    text('missionText',hole?'调查失联的远星 04，比较中继台两侧的回执。':'跨度约 '+w.span+' m　'+w.hardware)
+    by('logText').hidden=!f.book.has(w.id)
+    text('logText',f.book.has(w.id)?experiments[w.id].note:'')
+    text('depart',here?(hole?'返回飞船':'标记本地卫星'):'连接并标记星门'+(matchMedia('(pointer:coarse)').matches?'':'　G'))
+    text('navHint',here?'标记不改变航向和速度。':'穿过门环中心才会跃迁。出门时保留速度。')
     by('navError').hidden=true
     draw()
   }
@@ -180,53 +183,53 @@ export function navigation(f,world,actions){
     btn.addEventListener('click',()=>select(w))
     list.append(btn);buttons.push(btn)
   }
-  async function confirm(launch){
+  async function confirm(){
     if(busy||wrapper.hidden)return
     const w=selected
     if(current()){
       actions.resume()
-      if(!f.deep)actions.probe()
+      if(!f.deep)actions.mark('probe')
       return
     }
     busy=true
-    by('selectRoute').disabled=by('depart').disabled=true
+    by('depart').disabled=true
     text('depart','正在连接…')
     try{
       await world.load(w.id)
       if(!f.setRoute(w.id))throw Error('route locked')
       actions.resume()
-      if(launch)actions.jump()
     }catch(e){
       console.error(e)
       text('navError','连接失败，请重选目标。')
       text('depart','重新连接')
       by('navError').hidden=false
     }finally{
-      by('selectRoute').disabled=by('depart').disabled=false
+      by('depart').disabled=false
       busy=false
     }
   }
   by('navClose').onclick=()=>{if(!busy)actions.resume()}
   wrapper.addEventListener('click',e=>{if(e.target===wrapper&&!busy)actions.resume()})
-  by('selectRoute').onclick=()=>confirm(false)
-  by('depart').onclick=()=>confirm(true)
+  by('chartPrediction').onclick=()=>{if(!busy)actions.predict()}
+  by('depart').onclick=()=>confirm()
   let prepared=false
   return {
-    open(){
-      if(busy||f.arrival||f.result||f.jumping)return
+    open(restore=false){
+      if(busy||f.arrival||f.result)return
       actions.pause()
       text('currentOrbit',f.world.name+'轨道')
-      text('navProgress','观测记录　'+f.logs.size+' / 8')
+      text('navProgress','观测记录　'+f.book.count+' / 8')
       wrapper.hidden=false
-      select(worlds[f.destination])
+      select(restore===true?selected:worlds[f.destination])
       by('console').focus({preventScroll:true})
       by('console').scrollTop=0
       if(!prepared){prepared=true;prepare().catch(()=>{prepared=false})}
     },
     key(code){
       if(busy)return
+      if(code==='KeyO'&&selected.id==='hole')return actions.predict()
       if(['Escape','KeyN','KeyP'].includes(code))return actions.resume()
-      if(code==='Enter'||code==='KeyG')return confirm(true)
+      if(code==='Enter'||code==='KeyG')return confirm()
       const digit=/^(Digit|Numpad)[1-9]$/.test(code)?Number(code.at(-1)):0
       const dir=['ArrowUp','ArrowLeft'].includes(code)?-1:['ArrowDown','ArrowRight'].includes(code)?1:0
       if(dir||digit){

@@ -1,82 +1,54 @@
-// Edited flight through a single run. Cuts skip cruise time but neither
-// reposition the ship nor swap in any imagery from outside the WebGL canvas.
+// Replay the same physical input as the browser tests. Long unedited coasts
+// are excluded from the movie clock. Each cut is a whole number of ticks.
 import assert from 'node:assert/strict'
-import {worlds,orbitSpeed} from '../src/system.js'
+import {worlds} from '../src/system.js'
+import {codes,solar,travel} from './inputs.mjs'
 
-export async function solarTour(page,fps,capture){
+export async function solarTour(page,fps,capture,full=true){
   const key=k=>page.keyboard.press(k)
   const region=()=>page.getAttribute('body','data-region')
-  const skip=async(kind,value)=>page.evaluate(([kind,value])=>{
-    const get=id=>document.getElementById(id)
-    for(let i=0;i<350;i++){
-      window.grab({dt:180,skip:true})
-      if(!get('veil').hidden)throw Error(get('panelTitle').textContent)
-      if(kind==='time'&&i>=value)return
-      if(kind==='distance'&&+get('distance').textContent<=value)return
-      if(kind==='arrival'&&document.body.dataset.region===value)return
-      if(kind==='lock'&&get('mode').hidden&&get('measurement').textContent.includes('已记录'))return
+  const step=120/fps
+  const skip=n=>page.evaluate(n=>{
+    while(n>0){
+      const d=Math.min(30,n)
+      window.grab({dt:1000*d/120,skip:true})
+      n-=d
     }
-    throw Error('Timed out: '+kind+' '+value)
-  },[kind,value])
-  async function route(w){
-    await key('n')
-    await key(String(w.index))
-    await key('g')
-    await page.waitForFunction(()=>document.querySelector('#navigator').hidden,null,{polling:50,timeout:30000})
-    console.log('Departing for',w.id)
+  },n)
+  async function record(n,label){
+    const frames=Math.floor(n/step)
+    for(let i=0;i<frames;i++){
+      const opacity=Math.min(1,Math.min(i,frames-1-i)/10)
+      await capture(label?{title:label.name+'轨道',detail:label.satellite+'   /   '+label.code,opacity}:null)
+    }
+    if(n%step)await skip(n%step)
   }
-  const clamp=x=>Math.min(1,Math.max(0,x))
-  async function roll(seconds,label,edge=''){
-    const n=Math.round(seconds*fps)
-    for(let k=0;k<n;k++){
-      const alpha=clamp(Math.min(k,n-1-k)/9)
-      const shade=edge==='in'?clamp(1-k/19):edge==='out'?clamp(1-(n-1-k)/26):0
-      await capture(label?{title:label[0],detail:label[1],opacity:alpha}:null,shade)
+  if(full)await key('t')
+  await record(300,full?worlds.earth:null)
+  for(const [leg,tape] of Object.entries(full?solar:travel)){
+    const id=leg.split('-')[1]
+    if(id){
+      await key('n')
+      await key(String(worlds[id].index))
+      await key('g')
+      await page.waitForFunction(()=>document.querySelector('#navigator').hidden,null,{polling:50,timeout:30000})
     }
+    const total=tape.reduce((sum,[n])=>sum+n,0)
+    let remaining=total
+    for(const [n,held] of tape){
+      for(const k of held)await page.keyboard.down(codes[k])
+      let keep
+      if(!full)keep=leg==='earth-hole'?remaining-1296:remaining-1260
+      else keep=remaining-(leg==='earth-jupiter'?1080:id?216:324)
+      const cut=Math.min(n,Math.max(0,keep))
+      await skip(cut)
+      if(cut<n)await record(n-cut,full&&!id&&leg!=='dock'?worlds[leg]:null)
+      remaining-=n
+      for(const k of held)await page.keyboard.up(codes[k])
+    }
+    if(id)assert.equal(await region(),id)
+    if(leg!=='dock')assert.ok(await page.locator('#veil').isHidden())
+    console.log(leg,await region())
   }
-  const place=w=>[w.name+'轨道',w.height.toLocaleString('en-US')+' km   /   '+orbitSpeed(w).toFixed(2)+' km/s']
-  async function observe(w){
-    await key('t')
-    await skip('lock')
-    await roll(2.1,[w.satellite+'  /  '+w.code,w.task+'     '+w.span+' m'])
-  }
-  await key('h')
-  await roll(3.25,place(worlds.earth),'in')
-  const first=worlds.jupiter
-  await route(first)
-  for(let i=0;i<180&&await region()!=='jupiter';i++)await roll(.1)
-  assert.equal(await region(),first.id)
-  await roll(3.26,place(first))
-  await key('v')
-  await roll(3.4)
-  await observe(first)
-
-  for(const id of ['saturn','mercury','venus','mars','uranus','neptune']){
-    const w=worlds[id]
-    await route(w)
-    if(id==='saturn'||id==='neptune'){
-      await skip('distance',id==='saturn'?822:667)
-      await roll(2.55)
-    }
-    await skip('arrival',id)
-    assert.equal(await region(),id)
-    if(['mars','mercury'].includes(id)){
-      await key('v')
-      await skip('time',11)
-    }
-    await roll(id==='saturn'?4:3,place(w))
-    if(id==='uranus'||id==='saturn'){
-      await key('v')
-      await roll(3)
-    }
-    await observe(w)
-  }
-  await route(worlds.earth)
-  await skip('arrival','earth')
-  await roll(2.2)
-  await observe(worlds.earth)
-  assert.match(await page.locator('#measurement').textContent(),/8 \/ 8/)
-  await key('v')
-  await skip('time',12)
-  await roll(3.5,['近地轨道','远星 07     8 / 8'],'out')
+  if(full)assert.match(await page.textContent('#archive'),/8 \/ 8/)
 }

@@ -10,7 +10,8 @@ import assert from 'node:assert/strict'
 import {solarTour} from './solar-tour.mjs'
 
 const fps=30,width=1600,height=900
-const remix=process.argv.includes('--remix')
+const check=process.argv.includes('--check')
+const remix=check||process.argv.includes('--remix')
 const solar=process.argv.includes('--solar')
 const silent=solar?'qa/solar-silent.mp4':'qa/passage-silent.mp4'
 const file=solar?'dist/远星-太阳系巡航.mp4':'orbit.mp4'
@@ -41,7 +42,8 @@ await page.addInitScript(duration=>{
     for(let i=0;i<raw.length;i+=8192)out+=String.fromCharCode(...raw.subarray(i,i+8192))
     return btoa(out)
   }
-  let now
+  let now=1000
+  performance.now=()=>now
   const buffer=document.createElement('canvas')
   buffer.width=innerWidth;buffer.height=innerHeight
   const ctx=buffer.getContext('2d',{alpha:false})
@@ -95,20 +97,7 @@ try{
     if(ff&&!ff.stdin.write(Buffer.from(data,'base64')))await once(ff.stdin,'drain')
     frames++
   }
-  if(solar)await solarTour(page,fps,capture)
-  else for(let frame=0;frame<32*fps;frame++){
-    if(frame===20){await page.keyboard.down('d');await page.keyboard.down('e')}
-    if(frame===45)await page.keyboard.down('w')
-    if(frame===79){
-      for(const key of ['d','e','w'])await page.keyboard.up(key)
-      await page.keyboard.down('Space')
-    }
-    if(frame===144)await page.keyboard.up('Space')
-    if(frame===610)assert.equal(await page.getAttribute('body','data-region'),'hole')
-    if(frame===153||frame===610)await page.keyboard.press('g')
-    await capture()
-    if(frame%(5*fps)===0)console.log(frame/fps,await page.getAttribute('body','data-region'))
-  }
+  await solarTour(page,fps,capture,solar)
   if(ff){
     ff.stdin.end()
     const [status]=await done
@@ -116,6 +105,8 @@ try{
   }
   assert.equal(await page.getAttribute('body','data-region'),'earth')
   const audio=Buffer.from(await page.evaluate(()=>window.finishAudio()),'base64')
+  if(check)console.log('Preview input and audio PASS')
+  else{
   const mux=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-i',silent,
     '-f','f32le','-ar','48000','-ac','1','-i','pipe:0','-af','afade=t=out:st='+(frames/fps-.4)+':d=0.4',
     '-c:v','copy','-c:a','aac','-b:a','144k','-movflags','+faststart',file],
@@ -124,6 +115,7 @@ try{
   mux.stdin.end(audio)
   assert.equal((await finish)[0],0)
   console.log('Round-trip preview with cabin audio PASS')
+  }
 }finally{
   if(ff&&!ff.stdin.writableEnded)ff.stdin.end()
   await browser.close()

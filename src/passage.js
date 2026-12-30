@@ -8,8 +8,13 @@ uniform vec3 homeward;
 uniform sampler2D stationTexture;
 
 vec3 arrivalAxis(){
-  return linkID==9.?normalize(vec3(-.17,.009,-1.)):linkID==3.?homeward:vec3(0.,0.,-1.);
+  return linkID==9.?apparentCentre:linkID==3.?homeward:vec3(0.,0.,-1.);
 }
+// The black-hole sky is filtered offscreen. Keep the installation in the
+// same display colour space when the renderer disables tone mapping there.
+#ifndef TONE_MAPPING
+  #include <tonemapping_pars_fragment>
+#endif
 vec3 stationOverlay(vec3 rd,vec3 color){
   vec3 forward=arrivalAxis();
   float depth=dot(rd,forward);
@@ -19,8 +24,9 @@ vec3 stationOverlay(vec3 rd,vec3 color){
   vec2 uv=.5+vec2(dot(rd,x),dot(rd,y))/(1.36*depth);
   if(max(abs(uv.x-.5),abs(uv.y-.5))>.5)return color;
   vec4 sampleColor=texture2D(stationTexture,uv);
-  vec3 hull=toneMapping(sampleColor.rgb/max(.03,sampleColor.a));
-  return mix(color,linearToOutputTexel(vec4(hull,1.)).rgb,sampleColor.a);
+  vec3 hull=sampleColor.rgb/max(.03,sampleColor.a);
+  hull=ACESFilmicToneMapping(hull);
+  return mix(color,sRGBTransferOETF(vec4(hull,1.)).rgb,sampleColor.a);
 }
 
 vec3 onward(vec2 p){

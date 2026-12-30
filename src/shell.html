@@ -4,55 +4,139 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#050b13">
-<title>远星 · 太阳系巡航</title>
+<title>远星 · 回声盲区</title>
 <style>/*STYLE*/</style>
 </head>
 <body>
 
-<canvas id="world" aria-label="远星七号，太阳系巡航与黑洞轨道调查"></canvas>
+<canvas id="world" aria-label="远星七号手动飞行"></canvas>
 <div id="shade"></div>
 <div id="hud">
+  <canvas id="guidance" aria-label="船首十字线、目标及速度矢量"></canvas>
+  <header id="status">
+    <div id="ident"><b>YX-07</b><span id="orbitName"></span></div>
+    <nav id="commands" aria-label="飞行功能">
+      <button id="chartButton" title="星门航线 (N)">航线</button>
+      <button id="journalButton" title="调查日志与接收机 (J)">日志</button>
+      <button id="forecastButton" title="黑洞星门轨道推演 (O)">推演</button>
+      <button id="telemetryButton" title="切换详细遥测 (F2)" aria-pressed="false">遥测</button>
+      <button id="how" title="操作指南 (I)">操作</button>
+    </nav>
+    <div id="attitude" class="extra"><span id="headingAngle"></span><span id="pitchAngle"></span><span id="rollAngle"></span></div>
+    <div id="referenceFrame" class="extra">
+      <div><span>MET</span> <b id="clockValue"></b><span id="operation"></span></div>
+      <div><span id="orbitInfo"></span><span id="orbitData"></span></div>
+      <div id="cameraMode"></div>
+    </div>
+    <div id="objective" class="extra"><span id="course"></span><span id="logCount"></span><div id="task"></div></div>
+  </header>
+
   <section id="telemetry" aria-label="交会遥测">
-    <nav id="links" aria-label="轨道控制">
-      <button id="chartButton" title="星门航线 (N)" aria-haspopup="dialog"><i>N</i><span id="course"></span></button>
-      <button id="probeButton" title="接近或脱离卫星 (T)"><i>T</i><span id="probeLabel"></span></button>
-    </nav>
-    <aside id="science" hidden><small id="scienceName"></small><span id="measurement"></span></aside>
-    <aside id="recorder" hidden>
-      <small>YX-04　/　末条记录　　03:17:42</small>
-      已确认目标静止，准备出舱检查。
-    </aside>
-    <nav id="sites" hidden aria-label="黑洞轨道目标">
-      <button data-site="1"><i>1</i>中继台</button>
-      <button data-site="2"><i>2</i>天线轴线</button>
-      <button data-site="3"><i>3</i>远星 04</button>
-    </nav>
-    <div id="signal" hidden></div>
-    <div id="alert" role="status" hidden></div>
-    <div id="mode" hidden>自动交会</div>
-    <div><span id="reference">天枢站距</span><b id="distance">1500.0</b><small>m</small></div>
-    <div><span>相对速度</span><b id="velocity">0.00</b><small>m/s</small></div>
-    <div><span>接近速率</span><b id="closure">+0.00</b><small>m/s</small></div>
-    <div><span>推进剂</span><b id="fuel">100.0</b><small>%</small></div>
+    <div id="guidanceData">
+      <div id="alert" role="status" hidden></div>
+      <div id="science">
+        <span id="scienceName"></span><span id="measurement"></span>
+        <span id="signal" hidden></span>
+      </div>
+    </div>
+    <div id="rangeGroup" class="readouts">
+      <div id="range">
+        <button id="targetButton" aria-controls="targetMenu" aria-expanded="false" title="选择本地目标"><span id="reference"></span></button>
+        <b id="distance"></b><small>m</small>
+        <nav id="targetMenu" hidden aria-label="选择本地目标">
+          <button id="gateButton" data-mark="gate"><i>G</i>星门<span id="gateDestination"></span></button>
+          <button id="probeButton" data-mark="probe"><i>T</i><span id="probeLabel"></span></button>
+          <button id="portButton" data-mark="port"><i>F</i>天枢</button>
+          <div id="sites" hidden>
+            <button data-mark="relay"><i>1</i>中继台</button>
+            <button data-mark="axis"><i>2</i>天线轴线</button>
+            <button data-mark="wreck"><i>3</i>远星 04</button>
+          </div>
+        </nav>
+      </div>
+      <div><span>接近速率</span><b id="closure"></b><small>m/s</small></div>
+    </div>
+    <div id="drift">
+      <aside id="alignment" hidden><canvas id="scope" width="208" height="208"></canvas><span id="scopeText"></span></aside>
+      <div id="axes" hidden>
+        <span>前向</span><b id="vz"></b>
+        <span>向右</span><b id="vx"></b>
+        <span>向上</span><b id="vy"></b>
+      </div>
+      <div id="reserve"><span id="braking" hidden></span><span id="deltaV" class="extra"></span></div>
+    </div>
+    <div id="motionGroup" class="readouts">
+      <div><span>相对速度</span><b id="velocity"></b><small>m/s</small></div>
+      <div><span>推进剂</span><b id="fuel"></b><small>%</small></div>
+    </div>
   </section>
-  <canvas id="guidance" aria-label="对接相机引导线"></canvas>
+  <div id="event" role="status" hidden></div>
   <div id="touch">
-    <button id="hold" aria-label="飞行菜单">Ⅱ</button>
-    <button id="touchGate">星门</button>
+    <button id="hold" aria-label="飞行菜单">暂停</button>
+    <button id="touchLens">长焦</button>
     <button id="touchCamera">相机</button>
     <div id="pad" role="group" aria-label="平移和转向">
+      <button data-key="Comma" class="roll">左滚</button>
       <button data-key="KeyE" data-turn="ArrowUp" data-label="抬头">上升</button>
+      <button data-key="Period" class="roll">右滚</button>
       <button data-key="KeyA" data-turn="ArrowLeft" data-label="左转">左移</button>
-      <button id="padMode" aria-label="切换平移与转向" aria-pressed="false">切换</button>
+      <button id="padMode" aria-label="切换平移与转向" aria-pressed="false">转向</button>
       <button data-key="KeyD" data-turn="ArrowRight" data-label="右转">右移</button>
       <button data-key="KeyQ" data-turn="ArrowDown" data-label="低头">下降</button>
     </div>
     <div id="throttle" role="group" aria-label="推力控制">
       <button data-key="KeyW">推进</button><button data-key="KeyS">反推</button>
       <button data-key="KeyZ">微调</button><button data-key="ShiftLeft">加力</button>
-      <button data-key="Space">制动</button><button id="touchPilot">自动</button>
+      <button data-key="Space" id="actionKey">按住采样</button>
     </div>
   </div>
+</div>
+<section hidden id="prediction" role="dialog" aria-modal="true" aria-label="黑洞星门轨道推演" tabindex="-1">
+  <header>
+    <strong>星门推演</strong><span id="simState">飞行暂停</span>
+    <button id="orbitDetails" aria-controls="orbitPlot" aria-expanded="false" title="轨道参数 (F2)">参数</button>
+    <button id="orbitClean" title="隐藏界面 (H)，轻触画面恢复">净屏</button>
+    <button id="orbitExit" title="退出推演 (Esc)">退出</button>
+  </header>
+  <div id="orbitPlot" hidden>
+    <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" aria-label="从轨道北极观察的星门轨迹">
+      <path d="M60 2v116M2 60h116" stroke-opacity=".36" stroke-dasharray="2 3"/>
+      <circle cx="60" cy="60" r="49" stroke-opacity=".75"/>
+      <circle cx="60" cy="60" id="outer" fill="#f1f4f61a" stroke="currentColor" stroke-opacity=".45"/>
+      <circle cx="60" cy="60" id="inner" fill="#0009" stroke="currentColor" stroke-opacity=".45"/>
+      <circle cx="60" cy="60" id="eventHorizon" fill="black" stroke="currentColor"/>
+      <g id="orbitMarker"><path d="M60 60h49" stroke-opacity=".6"/><circle cx="109" cy="60" r="3" fill="currentColor"/><circle cx="109" cy="60" r="6"/></g>
+    </svg>
+    <div><small title="Rs 为史瓦西半径，约 900 万公里">轨道半径</small><b id="orbitRadius"></b>
+    <small title="相对同一半径处的静止观测者">局部速度</small><b id="orbitSpeed"></b><small title="星门自带时钟测量的一圈">本地周期</small><b id="orbitPeriod"></b>
+    <small title="远处静止观测者测量的一圈">远方周期</small><b id="remotePeriod"></b></div>
+  </div>
+  <footer>
+    <button id="orbitPlay"></button><span>120×</span><output id="orbitOffset" for="scrub"></output>
+    <input id="scrub" type="range" step="any" min="0" value="0" aria-label="推演时间"/>
+    <b id="orbitPhase"></b><button id="orbitNow">复位</button>
+  </footer>
+</section>
+<div id="journal" hidden>
+  <section id="book" role="dialog" aria-modal="true" aria-labelledby="bookTitle" tabindex="-1">
+    <header><div><small>YX–07　 /　调查日志</small><h1 id="bookTitle">回声盲区</h1></div>
+      <span id="bookStats"></span><button id="bookClose" aria-label="关闭日志">×</button></header>
+    <div id="spread">
+      <section id="notes"><h2>天枢来电　/　03:17:42</h2>
+        <p>“远星 04 在黑洞轨道失联了。每隔 47 秒，天线前方就有一片星光熄灭。七号，请找到他们，把定位带回来。”</p>
+        <div id="next"></div>
+        <div id="entries"></div>
+        <button id="resetLog">新建调查</button>
+      </section>
+      <section id="radio">
+        <h2>窄带接收机 <span id="archiveStatus"></span></h2>
+        <canvas id="trace" width="660" height="200" aria-label="轴心与偏轴回执对照"></canvas>
+        <div id="dial"><button id="lower" aria-label="调低频率">−</button><b id="freq"></b><button id="raise" aria-label="调高频率">+</button></div>
+        <div id="clues"></div>
+        <p id="cue"></p>
+      </section>
+    </div>
+  </section>
 </div>
 <div id="navigator" hidden>
   <section id="console" role="dialog" aria-modal="true" aria-labelledby="navTitle" tabindex="-1">
@@ -77,7 +161,8 @@
         </div>
         <div id="navError" role="status" hidden></div>
         <div id="navActions">
-          <button id="selectRoute">只设航线</button>
+          <span id="navHint"></span>
+          <button id="chartPrediction" hidden>轨道推演 <i>O</i></button>
           <button id="depart"></button>
         </div>
       </article>
@@ -92,34 +177,31 @@
     <p id="brief"></p>
     <div id="archive" hidden></div>
     <div id="guide">
-      <div><span>星门航线</span><kbd>N</kbd></div>
-      <div><span>穿门 / 取消引导</span><kbd>G</kbd></div>
-      <div><span>卫星交会 / 接管</span><kbd>T</kbd></div>
-      <div><span>黑洞轨道调查</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
+      <div><span>调查日志与调谐</span><kbd>J</kbd></div>
+      <div><span>航线 / 设定目的地</span><span><kbd>N</kbd><kbd>1–9</kbd><kbd>G</kbd></span></div>
+      <div><span>标记星门 / 卫星 / 天枢</span><span><kbd>G</kbd><kbd>T</kbd><kbd>F</kbd></span></div>
+      <div><span>中继台 / 轴线 / 04</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
       <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
-      <div><span>左右平移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
+      <div><span>左移 / 右移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
       <div><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
-      <div><span>六向加力</span><span>按住 <kbd>Shift</kbd></span></div>
-      <div><span>推进 / 转向微调</span><span>按住 <kbd>Z</kbd></span></div>
-      <div><span>相对制动</span><kbd>Space</kbd></div>
-      <div><span>自动交会</span><kbd>F</kbd></div>
-      <div><span>偏航 / 俯仰</span><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span></div>
-      <div><span>环绕视角</span><span>左键或右键拖动</span></div>
-      <div><span>缩放 / 复位</span><span>滚轮 / 双击画面</span></div>
-      <div><span>切换相机</span><kbd>C</kbd></div>
-      <div><span>行星地平线跟踪</span><kbd>V</kbd></div>
-      <div><span>显隐遥测</span><kbd>H</kbd></div>
-      <div><span>暂停 / 继续</span><kbd>Esc</kbd></div>
-      <div><span>重新开始</span><kbd>R</kbd></div>
-      <div><span>操作指南</span><kbd>I</kbd></div>
-      <div><span>舱内音效</span><kbd>M</kbd></div>
+      <div><span>转向</span><span>方向键 / 右键拖动</span></div>
+      <div><span>滚转</span><span><kbd>,</kbd><kbd>.</kbd></span></div>
+      <div><span>微调 15% / 加力</span><span><kbd>Z</kbd><kbd>Shift</kbd></span></div>
+      <div><span>按住采样 / 锁紧</span><kbd>Space</kbd></div>
+      <div><span>船首 / 长焦</span><span><kbd>C</kbd><kbd>L</kbd></span></div>
+      <div><span>环绕 / 缩放 / 复位</span><span>左键拖动 / 滚轮 / 双击</span></div>
+      <div><span>详细遥测 / 推演参数</span><kbd>F2</kbd></div>
+      <div><span>黑洞星门轨道推演</span><kbd>O</kbd></div>
+      <div><span>地平线或星门机位 / 隐藏仪表</span><span><kbd>V</kbd><kbd>H</kbd></span></div>
+      <div><span>指南 / 音效</span><span><kbd>I</kbd><kbd>M</kbd></span></div>
+      <div><span>暂停 / 重飞</span><span><kbd>Esc</kbd><kbd>R</kbd></span></div>
     </div>
     <div id="stats"></div>
     <div id="actions">
       <button id="resume" class="primary">继续飞行</button>
-      <button id="route">跃迁至黑洞</button>
+      <button id="archiveBtn">调查日志</button>
       <button id="routes">星门航线</button>
-      <button id="again">重新开始</button>
+      <button id="again">重新出航</button><button id="refuel" hidden>补给并离站</button>
       <button id="instructions">操作指南</button>
       <button id="sound">关闭音效</button>
     </div>
