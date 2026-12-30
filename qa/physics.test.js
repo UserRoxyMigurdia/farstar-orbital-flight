@@ -118,7 +118,7 @@ test('high-speed collision with main hub and panel',()=>{
  run(f,3)
  assert.equal(f.result,'impact')
 })
-test('propellant depletion and leaving the operating area end the flight',()=>{
+test('propellant depletion ends flight but coasting beyond 12 km from the station is safe',()=>{
  const f=launch()
  f.fuel=.01
  run(f,1,'KeyW')
@@ -127,7 +127,9 @@ test('propellant depletion and leaving the operating area end the flight',()=>{
  f.reset()
  f.started=true;f.p.z=11999;f.v.z=10
  run(f,1)
- assert.equal(f.result,'away')
+ assert.equal(f.result,'')
+ assert.equal(f.body,'earth')
+ assert.ok(f.p.z>12000)
  f.reset();assert.equal(f.result,'');assert.equal(f.fuel,2400)
 })
 

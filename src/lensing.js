@@ -220,7 +220,7 @@ void main(){
     vec2 angle=coords*vec2(3.14159265,1.57079633);
     rd=vec3(cos(angle.x)*cos(angle.y),sin(angle.y),sin(angle.x)*cos(angle.y));
     remote=false; amount=0.;
-  }else if(!remote&&amount<1.)rgb=gateway(rd,remote);
+  }else if(liveID!=0.&&!remote&&amount<1.)rgb=gateway(rd,remote);
   if(amount>0.){
     vec3 ray;
     float weight;
@@ -239,12 +239,14 @@ void main(){
     float id=remote?linkID:liveID;
     vec3 light;
     if(id==9.)light=blackHole(rd,scatter);
+    else if(id==0.)light=starLight(rd);
     else if(id==3.)light=earthSky(rd);
     else{
       Planet w=livePlanet;
       if(remote)w=linkPlanet;
       light=solarSky(rd,w,remote);
     }
+    if(!remote&&!occluded&&id!=9.)light=planetDiscs(light,rd);
     if(probePass>.5){
       // The direct sun is sampled separately by a shadow-casting light.
       if(id!=9.)light=pow(clamp(light,0.,1.),vec3(2.2));

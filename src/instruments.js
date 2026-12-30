@@ -5,7 +5,7 @@ import {experiments,evidenceTitle} from './research.js'
 const deg=180/Math.PI
 const angle=(a,b)=>Math.acos(Math.max(-1,Math.min(1,a.dot(b))))*deg
 export function sight(f){
-  const axis=f.mark==='axis'&&geometry(f.p).inside
+  const axis=f.mark==='axis'&&geometry(f.p,f.surveyOffset).inside
   const direction=axis?beam.clone():f.target.clone().sub(f.p).normalize()
   return direction.applyQuaternion(f.q.clone().invert())
 }
@@ -22,15 +22,17 @@ export function windowState(f){
 // conditions as the receiver. Looking at a target with a free camera is not aim.
 export function instrument(f){
   const {mark,book}=f
-  if(mark==='gate'||mark==='ring')return null
+  if(mark==='gate'||mark==='ring'||mark==='world')return null
   const axis=mark==='axis',port=mark==='port',probe=mark==='probe'
   const exp=probe?experiments[f.body]:null
-  const geometryNow=axis?geometry(f.p):null
+  const geometryNow=axis?geometry(f.p,f.surveyOffset):null
   const align=angle(sight(f),forward)
   const r=Math.hypot(f.p.x,f.p.y)
   const d=f.distance
-  const min=probe?f.world.span*.5+10:port?12:17
-  const max=probe?f.world.standoff+12:port?30:mark==='relay'?42:29
+  const padding=f.surveyOffset??0
+  const probeReach=f.heavy&&!f.variant?19:padding
+  const min=probe?f.world.span*.5+10+probeReach:port?f.dockMin:17+padding
+  const max=probe?f.world.standoff+(f.heavy&&!f.variant?32:12+padding):port?f.dockMax:(mark==='relay'?42:29)+padding
   const limit=axis?.35:port?.5:probe?.65:.55
   const cone=axis?6:port?7:9
   let id=probe?f.body:mark
@@ -40,6 +42,7 @@ export function instrument(f){
   let issue=''
   if(axis&&!geometryNow.inside)issue='靠近测点'
   else if(!axis&&(d<min||d>max))issue=d<min?'退离目标':'进入量程'
+  else if(port&&f.sail&&(f.rig.open||f.rig.spread))issue='先收帆再对接'
   else if(port&&(f.p.z<=0||r>4))issue='从正面收拢轴偏'
   else if(port&&angle(forward.clone().applyQuaternion(f.q),forward)>12)issue='船首偏离对接轴'
   else if(f.speed>limit)issue='降低相对速度'

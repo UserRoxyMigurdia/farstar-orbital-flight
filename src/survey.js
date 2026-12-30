@@ -8,10 +8,10 @@ export const period=47,echoDelay=2.6
 export const sites=[null,relay,feed.clone().addScaledVector(beam,42),wreck]
 
 // Distance from the transmitting ray, independent of where the pilot looks.
-export function geometry(p){
+export function geometry(p,extension=0){
   const r=p.clone().sub(feed),along=r.dot(beam)
   const offset=r.addScaledVector(beam,-along).length()
-  return {along,offset,blocked:along>4&&offset<3.5,inside:along>=26&&along<=60&&offset<=15}
+  return {along,offset,blocked:along>4&&offset<3.5,inside:along>=26+extension&&along<=60+extension&&offset<=15}
 }
 export const blocksLink=p=>geometry(p).blocked
 
@@ -53,5 +53,5 @@ export class Survey{
     }
     return null
   }
-  impact(p){return [relay,wreck].some(body=>p.distanceToSquared(body)<15**2)}
+  impact(p,range=15){return [relay,wreck].some(body=>p.distanceToSquared(body)<range**2)}
 }

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111316">
+<title>远星 · 星舰白模选型</title>
+<style>/*STYLES*/</style>
+</head>
+<body>
+<main id="board">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 46 40" class="symbol" aria-hidden="true"><path fill="currentColor" d="M3 33 31 2l-9 17L3 33ZM10 36l24-22-3 9L10 36Zm14 0 12-10 7 2-19 8Z"/></svg>
+      <strong>远星</strong><i></i><h1>星舰白模选型</h1>
+    </div>
+    <div id="rounds">
+      <button id="earlier" class="icon" aria-label="上一轮" data-icon="back"></button>
+      <label><span id="roundValue"></span><span data-icon="down"></span><select id="round" aria-label="轮次记录"></select></label>
+      <button id="later" class="icon" aria-label="下一条记录" data-icon="next"></button>
+    </div>
+  </header>
+  <nav>
+    <div id="tabs">
+      <button id="all" aria-pressed="true">全部方案 <span>10</span></button>
+      <button id="compare" aria-pressed="false">入选对比 <span id="tally">0</span></button>
+    </div>
+    <div class="options">
+      <div id="views" class="views"></div>
+      <button id="scale" aria-pressed="false" title="统一每米在屏幕上的长度"><span class="switch"></span>同一比例</button>
+    </div>
+  </nav>
+  <section id="grid" aria-label="本轮方案"></section>
+  <footer>
+    <div id="selection">
+      <div id="hint"></div>
+      <div id="tray" hidden></div>
+    </div>
+    <div id="buttons">
+      <button id="copyChoice" class="outlined"><span data-icon="copy"></span>复制选择</button>
+      <button id="breed" class="bright" title="根据当前入选方案衍生下一轮 10 艘"><span>衍生下一轮</span><span data-icon="arrow"></span></button>
+    </div>
+  </footer>
+</main>
+<dialog id="viewer" aria-labelledby="title">
+  <div class="detail">
+    <header>
+      <button id="close" class="back"><span data-icon="back"></span>返回选型</button>
+      <div class="paging">
+        <button class="icon" id="prev" data-icon="back" aria-label="上一艘"></button>
+        <span id="page"></span>
+        <button class="icon" id="next" data-icon="next" aria-label="下一艘"></button>
+      </div>
+    </header>
+    <section id="stage">
+      <div id="poses" class="views"></div>
+      <div id="orbit" tabindex="0" aria-label="三维白模，可拖动旋转和滚轮缩放">
+        <canvas id="subject"></canvas>
+      </div>
+      <div class="manip">
+        <span class="guide">拖动旋转　滚轮或双指缩放</span>
+        <div class="zoom">
+          <button data-icon="minus" id="smaller" class="icon" aria-label="缩小"></button>
+          <button data-icon="reset" id="home" class="icon" aria-label="复位"></button>
+          <button data-icon="plus" id="larger" class="icon" aria-label="放大"></button>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <div class="concept">
+        <div id="ancestry" hidden aria-label="同一视角下切换上版和当前白模">
+          <button id="parentModel"></button>
+          <button id="childModel"></button>
+        </div>
+        <p id="line"></p>
+        <h2 id="title"></h2>
+        <p id="about"></p>
+      </div>
+      <div class="measure">
+        <dl>
+          <div><dt>舰长</dt><dd id="length"></dd></div>
+          <div><dt>舰宽</dt><dd id="beam"></dd></div>
+          <div><dt>舰高</dt><dd id="height"></dd></div>
+        </dl>
+        <div id="plans"></div>
+      </div>
+      <div class="detailActions">
+        <button class="bright" id="choose"></button>
+        <button class="outlined" id="download"><span data-icon="download"></span>导出 GLB</button>
+      </div>
+    </aside>
+  </div>
+</dialog>
+<dialog id="note" aria-labelledby="feedbackTitle">
+  <form method="dialog">
+    <header><h2 id="feedbackTitle">本轮选择</h2><button value="close" data-icon="x" class="icon" aria-label="关闭"></button></header>
+    <p>保留编号和造型码，贴回对话就能继续细化。也可以写下想保留或改变的部分。</p>
+    <textarea id="brief" rows="6" spellcheck="false" aria-label="选型记录"></textarea>
+    <div class="noteBtns"><button class="outlined" id="saveNote" type="button">保存为文本</button>
+    <button class="bright" type="button" id="copy"><span data-icon="copy"></span>复制到剪贴板</button></div>
+  </form>
+</dialog>
+<output id="message" role="status" hidden></output>
+<script>const baked=/*BAKED*/[];</script>
+<script>/*APP*/</script>
+</body>
+</html>

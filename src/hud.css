@@ -456,15 +456,23 @@ body:has(#veil:not([hidden]),#journal:not([hidden]),#prediction:not([hidden])) #
 body:has(#hangar:not([hidden])) #hud{visibility:hidden}
 #hangar{position:absolute;inset:0;display:flex;justify-content:flex-end;align-items:center;padding:5vw;
 background:linear-gradient(90deg,transparent 42%,#0005 64%,#040609ed 100%);touch-action:pan-y}
-#fleetPanel{width:min(345px,35vw);max-height:94vh;overflow:auto;background:#090c0eeb;padding:26px 24px;color:#f5f4ee;border-block:1px solid #bec5c86b}
+#fleetPanel{width:min(355px,35vw);max-height:94dvh;display:flex;flex-direction:column;background:#090c0eeb;padding:20px 22px;color:#f5f4ee;border-block:1px solid #bec5c86b}
+#bayForm{float:right;letter-spacing:.05em;color:#e1d1b0}
+#bayRole{display:none}
 #fleetPanel h1{font:500 25px/1.4 "Microsoft YaHei UI",sans-serif;letter-spacing:.09em;margin:.3em 0 1em}
 .bayCode{font:12px/1.3 var(--mono);color:#a1a9ac;letter-spacing:.14em}
-#fleet button{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;gap:6px;padding:14px;border-top:1px solid #8588874f}
+#fleet button{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;gap:3px;padding:clamp(5px,calc(5vh - 31px),11px) 13px;border-top:1px solid #8588874f}
+#fleet{counter-reset:craft;min-height:0;overflow-y:auto;scrollbar-width:thin}
 #fleet b{font-size:16px;font-weight:500;letter-spacing:.12em}
+@media(pointer:fine) and (min-width:800px){
+  #fleet button{counter-increment:craft}
+  #fleet b:before{content:counter(craft);display:inline-block;width:1.5em;font:13px var(--mono);color:#a4a8ae}
+}
 #fleet span{color:#c3ced0;font:15px var(--mono)}
 #fleet small{grid-column:1/-1;color:#afb5b9;font-size:12px}
 #fleet button[aria-pressed=true]{background:#c3cbd519;box-shadow:inset 2px 0 #e8e5d9}
-#fleetPanel footer{display:flex;justify-content:space-between;gap:20px;margin-top:24px}
+#fleetPanel footer{display:flex;justify-content:space-between;gap:20px;margin-top:15px}
+#fleetPanel> :not(#fleet){flex-shrink:0}
 #fleetPanel footer button{padding:10px 16px}
 #board{background:#e5e7e7;color:#101519;min-width:48%}
 @media(max-width:1050px){#ident:has(#helm:not([hidden])) #orbitName{display:none}}
@@ -479,9 +487,15 @@ background:linear-gradient(90deg,transparent 42%,#0005 64%,#040609ed 100%);touch
 }
 @media(max-width:699px) and (orientation:portrait){
   #hangar{align-items:flex-end;justify-content:center;background:linear-gradient(transparent 30%,#040609ee 75%);padding:4vw}
-  #fleetPanel{width:100%;max-height:54vh}
+  #fleetPanel{width:100%;max-height:54vh;padding:14px}
+  #fleet{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:5px}
+  #fleet button{grid-template-columns:1fr;text-align:center;justify-items:center}
+  #fleet b{font-size:15px}
+  #fleet span{font-size:12px}
+  #fleet small{display:none}
+  #bayRole{display:block;min-height:18px;text-align:center;color:#b3b9bc;font-size:12px;margin-top:12px}
   #fleetPanel h1{margin:4px 0 11px;font-size:20px}
-  #fleet button{padding:9px 12px;gap:3px}
+  #fleet button{padding:clamp(5px,calc(4vh - 22px),13px) 4px;gap:3px}
   #fleetPanel footer{margin-top:13px}
 }
 @media(max-height:540px){
@@ -490,4 +504,28 @@ background:linear-gradient(90deg,transparent 42%,#0005 64%,#040609ed 100%);touch
   #fleetPanel h1{font-size:18px;margin:.2em 0 .5em}
   #fleet button{padding:7px 9px;gap:2px}
   #fleetPanel footer{margin-top:10px}
+  #fleet small{display:none}
+  #bayRole{display:block;font-size:12px;margin-top:9px;color:#b3b9bc}
+}
+
+body.heavy #guide .standardOnly,body:not(.heavy) #guide .titanOnly,.wreck #hud{display:none}
+#pressure,#replay{position:absolute;color:#f3f1e7;background:linear-gradient(110deg,#080c10d9,#080c106e);border-left:2px solid #bbbfb8;padding:10px 14px;letter-spacing:.065em;font-size:13px}
+#pressure{left:var(--edge);top:calc(var(--top) + 54px);width:258px}
+.detailed #pressure{top:calc(var(--top) + 154px)}
+#pressure>div:first-child{display:flex;gap:18px;align-items:center;justify-content:space-between}
+#pressure strong{font:500 19px var(--mono);letter-spacing:.07em}
+#pressure small{display:block;margin-top:6px;color:#c1c7ca;font-size:12px;letter-spacing:.035em}
+#pressure.caution{color:var(--warn);border-color:currentColor}
+#meter{height:2px;background:#eceee434;margin-top:7px}
+#meter i{display:block;height:100%;background:currentColor;transform-origin:left}
+#pressure.idle{border-color:#b4b6ae75}
+#pressure.idle #meter{display:none}
+#pressure.idle strong{font-size:14px}
+#replay{left:50%;bottom:9%;transform:translateX(-50%);width:max-content;border-color:var(--warn);z-index:3;text-shadow:0 1px 2px #000}
+@media(max-width:780px),(max-height:530px){
+  #pressure,.detailed #pressure{width:205px;padding:6px 9px;top:calc(var(--top) + 44px);font-size:11px}
+  #pressure strong{font-size:15px}
+  #pressure small{font-size:10px}
+  #pressure.idle small,.detailed #pressure.idle{display:none}
+  body.heavy #event{top:30%}
 }

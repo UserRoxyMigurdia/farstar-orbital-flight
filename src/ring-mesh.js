@@ -102,13 +102,14 @@ export function makeRingMesh(scene,compact=false){
   }))
   veil.frustumCulled=false
   group.add(veil)
-  let pool,meshes,used
+  let pool,meshes,used,shattered
   const normal=V(),radial=V(),along=V()
   const rotation=new T.Quaternion(),matrix=new T.Matrix4()
   const eye=V(),forward=V(),pos=V(),scale=V(),axis=V(),color=new T.Color()
   const limit=compact?1420:2080
   let time=0,focal=0,cosine=0
   function draw(x,y,z,size,id){
+    if(id===shattered)return
     pos.set(x,y,z).sub(eye)
     const d=pos.length()
     if(pos.dot(forward)+size*1.4<cosine*d||d>=limit)return
@@ -160,6 +161,7 @@ export function makeRingMesh(scene,compact=false){
     group.visible=true
     used=0
     for(const m of meshes)m.count=0
+    shattered=f.impact?.iceId
     time=f.orbitTime
     eye.copy(camera.position)
     forward.set(0,0,-1).applyQuaternion(camera.quaternion)

@@ -2,14 +2,36 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
 
 // Keep each finger and the keyboard independent. A release only clears the
 // command if no other input source is still holding it.
-export function flightInputs({canvas,world,keys,press,unlock,paused,canMark,mark,steer,external,resetView}){
+export function flightInputs({canvas,world,keys,press,unlock,heavy,paused,canMark,mark,steer,external,resetView}){
   const {view}=world
   const held=new Map(),pointers=new Map()
   const buttons=[...document.querySelectorAll('#touch [data-key]')]
   const pad=document.getElementById('pad'),toggle=document.getElementById('padMode')
   let turning=false
-  const command=el=>turning&&el.dataset.turn||el.dataset.key
+  const lift={KeyE:'ShiftLeft',KeyQ:'ControlLeft'}
+  const slide={KeyA:'KeyQ',KeyD:'KeyE'}
+  const command=el=>{
+    const key=el.dataset.key
+    if(heavy()&&el.dataset.turn)return turning?slide[key]||el.dataset.turn:lift[key]||key
+    return turning&&el.dataset.turn||key
+  }
   const labels=buttons.filter(el=>el.dataset.turn).map(el=>[el,el.textContent])
+  const padKey=key=>command(labels.find(([el])=>el.dataset.key===key)[0])
+  function refresh(){
+    for(const [el,label] of labels){
+      const k=el.dataset.key
+      el.textContent=heavy()&&slide[k]?(turning?label:el.dataset.label):turning?el.dataset.label:label
+    }
+    toggle.textContent=heavy()?(turning?'航行':'侧移'):turning?'平移':'转向'
+    toggle.setAttribute('aria-pressed',String(turning))
+    document.querySelector('#throttle [data-key="ShiftLeft"]').textContent=heavy()?'上升':'加力'
+  }
+  function syncHull(){
+    document.body.classList.toggle('heavy',heavy())
+    turning=false
+    refresh()
+  }
+  syncHull()
   function hold(source,codes){
     if(codes)held.set(source,codes)
     else held.delete(source)
@@ -28,9 +50,7 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canMark,mark
     // Switching modes with another thumb held must not start an unwanted burn.
     for(const [id,codes] of held)if(typeof id==='number'&&codes.some(c=>labels.some(([el])=>command(el)===c)))hold(id)
     turning=!turning
-    for(const [el,label] of labels)el.textContent=turning?el.dataset.label:label
-    toggle.textContent=turning?'平移':'转向'
-    toggle.setAttribute('aria-pressed',String(turning))
+    refresh()
     toggle.blur()
   })
   for(const el of buttons){
@@ -48,8 +68,8 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canMark,mark
       const b=pad.getBoundingClientRect()
       const dx=(e.clientX-b.left)/b.width-.5,dy=(e.clientY-b.top)/b.height-.5
       const codes=[]
-      if(Math.abs(dx)>.15)codes.push(turning?(dx<0?'ArrowLeft':'ArrowRight'):(dx<0?'KeyA':'KeyD'))
-      if(Math.abs(dy)>.15)codes.push(turning?(dy<0?'ArrowUp':'ArrowDown'):(dy<0?'KeyE':'KeyQ'))
+      if(Math.abs(dx)>.15)codes.push(padKey(dx<0?'KeyA':'KeyD'))
+      if(Math.abs(dy)>.15)codes.push(padKey(dy<0?'KeyE':'KeyQ'))
       // Keep tracking this pointer even if it passes through the neutral zone.
       hold(e.pointerId,codes)
     })
@@ -106,5 +126,5 @@ export function flightInputs({canvas,world,keys,press,unlock,paused,canMark,mark
   canvas.addEventListener('wheel',e=>{
     if(!paused()&&!view.first)zoom(Math.exp(e.deltaY*.00085))
   },{passive:true})
-  return {clear,down:code=>hold(code,[code]),up:code=>{if(held.has(code))hold(code)}}
+  return {syncHull,clear,down:code=>hold(code,[code]),up:code=>{if(held.has(code))hold(code)}}
 }

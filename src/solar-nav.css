@@ -1,0 +1,52 @@
+#solarMode{border:1px solid #84919d7a;padding:9px 14px;letter-spacing:.08em;white-space:nowrap}
+#solarMode[aria-pressed=true]{background:#cedbe015;color:#fff;border-color:#ccd4da96}
+#solarMode i,#worldCourse i,#farTrial i{font:13px var(--mono);margin-left:7px}
+#solarMap{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:pan-y}
+#markSun{position:absolute;left:5.5%;top:48%;padding:8px 10px;color:#e4caa2;border:1px solid #e4caa259;font-size:12px;background:#0c1117}
+#markSun:hover{border-color:#e4caa2}
+#markSun i{font:12px var(--mono);margin-left:8px}
+#navigator.solar #tickMarks,#navigator.solar #ephemeris{display:none}
+#navigator.solar #navActions #worldCourse{order:1;background:#e1e3e2;color:#0a1117}
+#navigator.solar #navActions #depart{background:transparent;color:#d6dde6}
+#navigator.solar #navActions #depart:hover,#solarMode:hover{border-color:#e1e3e2}
+#navActions{flex-wrap:wrap;gap:8px}
+#navActions #navHint{flex:1;min-width:120px}
+#navActions button{padding-inline:14px;white-space:nowrap}
+#navActions:has(#farTrial:not([hidden])) #navHint{display:none}
+#navActions:has(#portMode:not([hidden])),#navActions:has(#farTrial:not([hidden])){justify-content:flex-end}
+@media(max-width:745px),(pointer:coarse){
+  #solarMode i,#worldCourse i,#farTrial i{display:none}
+  #solarMode{padding:8px;font-size:12px}
+  #navActions button,#navActions #depart{font-size:12px;padding-inline:8px!important;min-width:0}
+  #navActions{gap:5px}
+}
+@media(max-width:549px),(max-width:745px) and (min-height:568px){
+  #navigator.solar #destinations canvas{display:none}
+  #navigator.solar #destinations small{display:block;margin-right:6px}
+  #navigator.solar #destinations button{min-height:38px}
+}
+@media(max-width:510px){
+  #console header{gap:8px;padding-inline:12px 6px}
+  #markSun{padding-inline:6px;top:52%}
+  #markSun i{margin-left:4px}
+  #console header h1{font-size:17px}
+  #shipName{letter-spacing:.04em!important}
+  #navigator.solar #illustration{height:clamp(175px,26vh,250px)}
+  #navigator.solar #navFacts{padding-inline:3%}
+  #navigator.solar #navFacts b{font-size:clamp(10px,3vw,14px)}
+  #navActions:has(#worldCourse:not([hidden])) #navHint{display:none}
+  #navActions:has(#worldCourse:not([hidden])){justify-content:flex-end}
+}
+@media(max-width:510px) and (max-height:605px){
+  #navigator.solar #mission,#navigator.solar #navFacts{padding-block:6px}
+  #navigator.solar #navActions{padding-bottom:9px}
+}
+@media(max-width:370px){
+  #navProgress{display:none}
+  #navActions #worldCourse,#navActions #depart,#navActions #portMode,#navActions #ringTrial{padding-inline:5px!important}
+}
+@media(min-width:550px) and (max-height:567px){
+  #solarMode{padding-block:5px}
+  #navigator.solar #illustration{min-height:142px}
+  #navProgress{display:none}
+}

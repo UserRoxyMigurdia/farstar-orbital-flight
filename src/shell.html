@@ -11,13 +11,18 @@
 
 <canvas id="world" aria-label="远星手动轨道飞行"></canvas>
 <div id="shade"></div>
+<div id="replay" hidden></div>
 <div id="hud">
+  <section id="pressure" hidden aria-label="乘员与结构">
+    <div><span id="pressurePhase"></span><strong id="remaining"></strong></div>
+    <div id="meter"><i></i></div><small id="procedure"></small>
+  </section>
   <canvas id="guidance" aria-label="船首十字线、目标及速度矢量"></canvas>
   <header id="status">
-    <div id="ident"><button id="shipSwap" title="天枢机库 (B)"><b id="hullId">YX-08</b></button><span id="orbitName"></span><button id="drive" title="切换常规推进与场推进 (X)" aria-pressed="false">场驱</button>
+    <div id="ident"><button id="shipSwap" title="天枢机库 (B)"><b id="hullId">YX-12</b></button><span id="orbitName"></span><button id="drive" title="切换常规推进与场推进 (X)" aria-pressed="false">场驱</button>
       <span id="helm"><button id="damping" title="角速度阻尼 (Y)">阻尼</button><button id="powerLimit" title="推力限制（[ 降档，] 升档，点击循环）">100%</button></span></div>
     <nav id="commands" aria-label="飞行功能">
-      <button id="chartButton" title="星门航线 (N)">航线</button>
+      <button id="chartButton" title="太阳系星图与星门航线 (N)">航线</button>
       <button id="journalButton" title="调查日志与接收机 (J)">日志</button>
       <button id="forecastButton" title="黑洞星门轨道推演 (O)">推演</button>
       <button id="telemetryButton" title="切换详细遥测 (F2)" aria-pressed="false">遥测</button>
@@ -176,9 +181,10 @@
 </div>
 <section id="hangar" role="dialog" aria-modal="true" aria-label="天枢机库" hidden>
   <div id="fleetPanel">
-    <div class="bayCode">TIANSHU　 /　 BAY 03</div>
+    <div class="bayCode">TIANSHU　 /　 BAY 03<span id="bayForm"></span></div>
     <h1>天枢机库</h1>
     <div id="fleet"></div>
+    <div id="bayRole"></div>
     <footer><button id="leaveHangar">取消</button><button id="board">确认换乘</button></footer>
   </div>
 </section>
@@ -190,20 +196,26 @@
     <p id="brief"></p>
     <div id="archive" hidden></div>
     <div id="guide">
+      <div class="titanOnly"><span>远轨试飞 / 全员抗压</span><span><kbd>N 3 K</kbd><kbd>X</kbd></span></div>
+      <div><span>标记行星 / 太阳 / 星图</span><span><kbd>N 1–8 F</kbd><kbd>N 0</kbd><kbd>N M</kbd></span></div>
       <div><span>调查日志与调谐</span><kbd>J</kbd></div>
       <div><span>航线 / 设定目的地</span><span><kbd>N</kbd><kbd>1–9</kbd><kbd>G</kbd></span></div>
-      <div><span>天枢机库 / 切换场推进</span><span><kbd>B</kbd><kbd>X</kbd></span></div>
+      <div><span id="bayGuide">天枢机库 / 切换场推进</span><span><kbd>B</kbd><kbd>X</kbd></span></div>
       <div><span>角速度阻尼 / 推力减档、加档</span><span><kbd>Y</kbd><kbd>[</kbd><kbd>]</kbd></span></div>
       <div><span>土星近环港试飞</span><kbd>N 6 U K</kbd></div>
       <div><span>高速穿环 / 标记卡西尼缝</span><span><kbd>N 6 K</kbd><kbd>4</kbd></span></div>
       <div><span>标记星门 / 卫星 / 天枢</span><span><kbd>G</kbd><kbd>T</kbd><kbd>F</kbd></span></div>
       <div><span>中继台 / 轴线 / 04</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
       <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
-      <div><span>左移 / 右移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
-      <div><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
+      <div class="titanOnly"><span>左转 / 右转</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
+      <div class="titanOnly"><span>下降 / 上升</span><span><kbd>Ctrl</kbd><kbd>Shift</kbd></span></div>
+      <div class="titanOnly"><span>左移 / 右移</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
+      <div class="titanOnly"><span>微调</span><kbd>Z</kbd></div>
+      <div class="standardOnly"><span>左移 / 右移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
+      <div class="standardOnly"><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
       <div><span>转向</span><span>方向键 / 右键拖动</span></div>
       <div><span>滚转</span><span><kbd>,</kbd><kbd>.</kbd></span></div>
-      <div><span>微调 / 加力</span><span><kbd>Z</kbd><kbd>Shift</kbd></span></div>
+      <div class="standardOnly"><span>微调 / 加力</span><span><kbd>Z</kbd><kbd>Shift</kbd></span></div>
       <div><span>按住采样 / 锁紧</span><kbd>Space</kbd></div>
       <div><span>船首 / 长焦</span><span><kbd>C</kbd><kbd>L</kbd></span></div>
       <div><span>环绕 / 缩放 / 复位</span><span>左键拖动 / 滚轮 / 双击</span></div>

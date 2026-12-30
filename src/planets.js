@@ -1,3 +1,4 @@
+import {frameRotation,sunDirection} from './solar.js'
 import * as T from 'three'
 import {harbor} from './harbor.js'
 import {worlds,isOuterPort,moonPosition} from './system.js'
@@ -22,7 +23,8 @@ function updateOrbit(out,w,position,time){
   out.fixedStars.setFromMatrix4(matrix.makeRotationAxis(w.axis,w.rate*time))
   out.basis.multiplyMatrices(w.frame,out.fixedStars)
   out.eye.copy(w.radial).add(position).multiplyScalar(.001/w.eq).applyMatrix3(out.basis)
-  out.sun.copy(w.sun).applyMatrix3(w.frame)
+  out.sun.copy(sunDirection(w.id,time)).applyMatrix3(out.basis)
+  out.fixedStars.setFromMatrix4(matrix.makeRotationFromQuaternion(frameRotation(w.id,time)))
   out.figure.set(w.index,w.eq/w.polar,.00465047/w.au,1/w.eq)
   out.phase=w.longitude+time/(86400*w.day)
   if(w.moon)out.moon.set(...moonPosition(w,time,satellite),w.moon.radius)
@@ -38,8 +40,13 @@ export async function preparePlanets(u,loader,renderer,limit){
   const cache=new Map()
   for(const [name,value] of Object.entries({ringMap:ring,liveMap:null,linkMap:null,
     livePlanet:parameters(),linkPlanet:parameters(),liveID:3,linkID:9}))u[name]={value}
-  async function load(id){
-    if(!isOuterPort(id)||cache.has(id))return
+  const pending=new Map()
+  function load(id){
+    if(!isOuterPort(id)||cache.has(id))return Promise.resolve()
+    if(!pending.has(id))pending.set(id,decode(id).finally(()=>pending.delete(id)))
+    return pending.get(id)
+  }
+  async function decode(id){
     const t=await loader.loadAsync(maps[id])
     if(t.image.width>limit){
       const canvas=document.createElement('canvas')
@@ -55,6 +62,9 @@ export async function preparePlanets(u,loader,renderer,limit){
   const local=V()
   function update(f,camera){
     const next=f.arrival?f.body:f.destination
+    const approaching=f.mark==='world'?f.course:null
+    if(approaching&&!cache.has(approaching))load(approaching)
+    if(f.planetary&&!cache.has(f.body))load(f.body)
     u.liveID.value=f.world.index
     u.linkID.value=worlds[next].index
     u.liveMap.value=cache.get(f.body)||null
@@ -63,7 +73,7 @@ export async function preparePlanets(u,loader,renderer,limit){
     if(isOuterPort(next))updateOrbit(u.linkPlanet.value,worlds[next],f.arrival?local:f.lowLink?harbor(f.orbitTime).exit:worlds[next].exit,f.orbitTime)
     if(f.preview)return // Keep the live flight’s loaded maps during an orbit preview.
     for(const [id,t] of cache){
-      if(id!==f.body&&id!==next){t.dispose();cache.delete(id)}
+      if(id!==f.body&&id!==next&&id!==approaching){t.dispose();cache.delete(id)}
     }
   }
   return {load,update}
@@ -322,6 +332,7 @@ vec3 solarSky(vec3 ray,Planet w,bool remote){
     vec3 n=normalize(pos*ob*ob);
     float sun=dot(n,w.sun);
     float mu=clamp(-dot(n,rd),0.,1.);
+    occluded=true;
     color=surfaceAlbedo(remote,w,pos,sun,mu);
     if(id!=1.){
       vec3 scatter=id==2.?vec3(1.,.84,.59):id==4.?vec3(.95,.55,.31):

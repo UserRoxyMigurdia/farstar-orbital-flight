@@ -10,13 +10,15 @@ import {worlds} from '../src/system.js'
 export const mobile=process.argv.includes('--touch')
 // Existing campaigns use recorded YX-07S inputs. Board it in the game
 // before playing them, without writing simulation state into the page.
-export function runLegacy(test,options){
+export const runLegacy=(test,options)=>board('2','YX-07S',test,options)
+export const runKeel=(test,options)=>board('1','YX-08',test,options)
+function board(n,ship,test,options){
   return run(async ctx=>{
     await ctx.key('b')
-    await ctx.key('2')
+    await ctx.key(n)
     await ctx.key('Enter')
     await ctx.ticks(0)
-    assert.equal(await ctx.val('hullId'),'YX-07S')
+    assert.equal(await ctx.val('hullId'),ship)
     return test(ctx)
   },options)
 }
@@ -25,7 +27,7 @@ export async function run(test,{touch=mobile,width=1152,height=720}={}){
   const p=await b.newPage({offline:true,viewport:touch?{width:390,height:844}:{width,height},hasTouch:touch,isMobile:touch})
   const errors=[]
   p.on('pageerror',e=>errors.push(e.message))
-  p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,240))})
+  p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,900))})
   await p.addInitScript(()=>{
     const pending=[]
     let clock=1000

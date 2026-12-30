@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {run,mobile} from './browser.mjs'
+import {runKeel as run,mobile} from './browser.mjs'
 import {approach} from './keel-inputs.mjs'
 import {period} from '../src/blackhole.js'
 

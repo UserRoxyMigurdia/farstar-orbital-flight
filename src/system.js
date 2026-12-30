@@ -88,7 +88,7 @@ export function moonPosition(w,time,out=V()){
   const t=phase+time*speed
   return out.copy(from).multiplyScalar(a*Math.cos(t)).addScaledVector(along,a*Math.sin(t))
 }
-export const isOuterPort=id=>id!=='earth'&&id!=='hole'
+export const isOuterPort=id=>id!=='sun'&&id!=='earth'&&id!=='hole'
 export const orbitSpeed=world=>Math.sqrt(world.mu/world.distance)/1000
 export const solarFlux=world=>1361/(world.au**2)
 export const sunDirection=(world,time)=>world.sun.clone().applyAxisAngle(world.axis,-world.rate*time)

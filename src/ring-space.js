@@ -1,4 +1,5 @@
 import {Vector3,Matrix4,Quaternion} from 'three'
+import {prototypes} from './prototypes.js'
 import {worlds} from './system.js'
 import {division,polarAxis,inGap} from './cruise.js'
 
@@ -110,15 +111,65 @@ export function scanIce(p,t,reach,visit){
   }
 }
 
-// Sweep a capsule approximated by three overlapping lobes. Clip to the thin
-// orbital slab first: a field-drive transit may travel kilometres per step,
-// and a slow craft can still meet ice moving at many km/s in the gate frame.
+// The YX-12 needs separate coverage for its pressure nose, radiator fins,
+// field assemblies and rear engine cluster. Offsets are along hull +Z, in m.
+const standard={extent:10.8,lobes:[[-5,5.8],[0,5.8],[5,5.8]]}
+const heavy={extent:27,lobes:[[-20.5,6.5],[-15,6.5],[-9,6.5],[-2,10.1],
+  [3.5,10.1],[9,10.1],[14,10.1],[20.5,6.5]]}
+const torch={extent:54,lobes:[[-44,10],[-32,8],[-22,5.5],[-13,5.5],[-4,5.5],[5,5.5],
+  [15,12],[25,13],[36,11],[45,8]]}
+const sail={extent:57,lobes:[[-18,5],[-10,4.5],[0,6.5],[9,4.5],[17,5]]}
+const shapes={heavy,torch,sail,...prototypes}
+const envelope=f=>shapes[f.hull]||standard
+
+// Positions in the actual hull frame, including the retractable off-axis
+// spars. Prepare once per scan, then sweep those same spheres for every rock.
+function sections(f,shape){
+  if(shape.sections)return shape.sections.map(([x,y,z,r])=>[V(x,y,z).applyQuaternion(f.q),r])
+  const samples=shape.lobes.map(([z,r])=>[V(0,0,z).applyQuaternion(f.q),r])
+  function add(count,a,y,z,r,side=0){
+    for(let i=0;i<count;i++){
+      const t=a+2*Math.PI*i/count
+      const p=V(y*Math.sin(t)+side*Math.cos(t),y*Math.cos(t)-side*Math.sin(t),z)
+      samples.push([p.applyQuaternion(f.q),r])
+    }
+  }
+  if(shape===torch){
+    add(3,.5,15.7,35,5.3)
+    add(8,0,10.2,-44,4)
+  }else if(shape===sail&&f.rig?.spread){
+    const scale=.1+.9*f.rig.spread,a=Math.PI/4+.08
+    for(let r=10;r<54;r+=8)add(4,a,r*scale,r*.16,4.8*scale)
+    for(const k of [-1,1]){
+      add(4,a,34*scale,k>0?-5:0,6.2*scale,k*17*scale)
+      add(4,a,29*scale,k>0?-4:0,6.2*scale,k*8*scale)
+    }
+  }
+  return samples
+}
+
+// First root of |x + u path|² = radius² on the closed segment. Use the
+// conjugate root near touching to avoid subtracting two similar numbers.
+function contactFraction(x,y,z,path,radius){
+  const c=x*x+y*y+z*z-radius*radius
+  if(c<=0)return 0
+  const b=x*path.x+y*path.y+z*path.z
+  if(b>=0)return Infinity
+  const d=b*b-c*path.lengthSq()
+  if(d<0)return Infinity
+  return c/(Math.sqrt(d)-b)
+}
+
+// Clip to the thin slab first, then visit the subsegments in chronological
+// order. Resolve the earliest swept contact in a subsegment, independent of
+// scan order, even when both simulation samples lie well outside the ice.
 export function iceImpact(f,prior,dt){
-  if(f.body!=='saturn')return false
+  if(f.body!=='saturn'||dt<=0)return false
+  const shape=envelope(f)
   const t=f.orbitTime
   const a=prior.clone().add(w.radial),b=f.p.clone().add(w.radial)
   const ha=a.dot(polarAxis(w,t-dt)),hb=b.dot(polarAxis(w,t))
-  const limit=maxRock+maxHeight+13
+  const limit=maxRock+maxHeight+shape.extent
   if(Math.min(ha,hb)>limit||Math.max(ha,hb)<-limit)return false
   let enter=0,leave=1
   if(ha!==hb){
@@ -127,49 +178,81 @@ export function iceImpact(f,prior,dt){
     leave=Math.min(1,Math.max(lo,hi))
   }
   const middle=prior.clone().lerp(f.p,(enter+leave)/2)
-  const {along,radius}=ringMotion({p:middle,orbitTime:t-dt*(1-(enter+leave)/2),v:f.v})
-  if(radius<inner-limit-prior.distanceTo(f.p)||radius>outer+limit+prior.distanceTo(f.p))return false
-  const velocity=along.multiplyScalar(circular(radius)).sub(V().crossVectors(w.omega,middle.clone().add(w.radial)))
-  const path=f.p.clone().sub(prior).addScaledVector(velocity,-dt).multiplyScalar(leave-enter)
-  const parts=Math.max(1,Math.ceil(path.length()/step))
-  path.divideScalar(parts)
-  const len2=path.lengthSq()
-  const axis=V(0,0,5).applyQuaternion(f.q)
-  const point=V()
-  function hit(x,y,z,size){
-    for(let i=-1;i<=1;i++){
-      const X=x+i*axis.x,Y=y+i*axis.y,Z=z+i*axis.z
-      const u=len2?Math.max(-.5,Math.min(.5,(X*path.x+Y*path.y+Z*path.z)/len2)):0
-      if((X-u*path.x)**2+(Y-u*path.y)**2+(Z-u*path.z)**2<=(size+5.8)**2)return true
+  const motion=ringMotion({p:middle,orbitTime:t-dt*(1-(enter+leave)/2),v:f.v})
+  const transit=f.p.distanceTo(prior)
+  if(motion.radius<inner-limit-transit||motion.radius>outer+limit+transit)return false
+  const ship=f.p.clone().sub(prior).divideScalar(dt)
+  const distance=motion.relative.add(ship).sub(f.v).length()*dt*(leave-enter)
+  const parts=Math.max(1,Math.ceil(distance/step))
+  const span=(leave-enter)/parts
+  const axis=V(0,0,1).applyQuaternion(f.q)
+  const lobes=sections(f,shape)
+  const point=V(),center=V(),relative=V(),path=V()
+  const limitScan=distance*.5/parts+maxRock+shape.extent+.1
+  let start,when,pole,best=Infinity
+  function hit(x,y,z,size,id){
+    // The ice block follows its own orbital radius and vertical oscillation.
+    // Evaluate both derivatives at this segment midpoint in the gate frame.
+    center.copy(point).add(w.radial)
+    center.x+=x;center.y+=y;center.z+=z
+    const r=Math.sqrt(center.lengthSq()-center.dot(pole)**2)
+    const rate=circular(r)/r
+    const vertical=maxHeight*random(id+4)**1.45*rate*Math.cos(rate*when+turn*random(id+5))
+    relative.copy(pole).multiplyScalar(rate).sub(w.omega).cross(center)
+      .addScaledVector(pole,vertical).negate().add(ship)
+    path.copy(relative).multiplyScalar(dt*span)
+    for(const [offset,radius] of lobes){
+      const X=offset.x-x-.5*path.x
+      const Y=offset.y-y-.5*path.y
+      const Z=offset.z-z-.5*path.z
+      const u=contactFraction(X,Y,Z,path,radius+size)
+      if(u>1||u>=best)continue
+      best=u
+      const normal=V(X,Y,Z).addScaledVector(path,u)
+      if(normal.lengthSq()<1e-14)normal.copy(relative).negate()
+      if(!normal.lengthSq())normal.copy(axis)
+      normal.normalize()
+      const contact=offset.clone().addScaledVector(normal,-radius)
+      f.impact={kind:'iceImpact',iceId:id,radius:size,normal,contact,
+        fraction:start+span*u,velocity:relative.clone(),otherMass:910*4*Math.PI*size**3/3}
     }
   }
   for(let i=0;i<parts;i++){
-    const u=enter+(leave-enter)*(i+.5)/parts
+    start=enter+span*i
+    const u=start+span*.5
+    when=t-dt*(1-u)
+    pole=polarAxis(w,when)
     point.copy(prior).lerp(f.p,u)
-    if(scanIce(point,t-dt*(1-u),Math.sqrt(len2)*.5+maxRock+11,hit))return true
+    scanIce(point,when,limitScan,hit)
+    if(best!==Infinity){
+      // Anchor the replay at the contact, not kilometres beyond the ring.
+      const remaining=dt*(1-f.impact.fraction)
+      f.p.lerp(prior,1-f.impact.fraction)
+      f.orbitTime-=remaining
+      if(Number.isFinite(f.time))f.time-=remaining
+      return true
+    }
   }
   return false
 }
 
-// Visual warning only. Use the same three hull sections and ice IDs as
-// iceImpact, linearised over the next few seconds in the co-orbiting frame.
+// Visual warning only. Use the same hull sections as the collision sweep,
+// linearised over the next few seconds in the local co-orbiting frame.
 export function iceWarning(f){
   const {height,relative}=ringMotion(f)
   const speed=relative.length()
-  if(speed<.05||speed>1000||Math.abs(height)>300)return null
+  if(speed<.05||speed>1000||Math.abs(height)>350)return null
+  const shape=envelope(f)
   const reach=Math.min(300,5*speed)
-  if(Math.abs(height)>reach+34)return null
-  const axis=V(0,0,5).applyQuaternion(f.q)
-  const unit=relative.divideScalar(speed)
+  if(Math.abs(height)>reach+shape.extent+maxHeight+maxRock)return null
+  const lobes=sections(f,shape)
+  const path=relative.multiplyScalar(reach/speed)
   let nearest=Infinity
-  scanIce(f.p,f.orbitTime,reach+19,(x,y,z,size)=>{
-    for(let i=-1;i<=1;i++){
-      const X=x+i*axis.x,Y=y+i*axis.y,Z=z+i*axis.z
-      const projection=unit.x*X+unit.y*Y+unit.z*Z
-      if(projection<=0)continue
-      const delta=(5.8+size)**2+projection**2-X*X-Y*Y-Z*Z
-      if(delta>=0)nearest=Math.min(nearest,projection-Math.sqrt(delta))
+  scanIce(f.p,f.orbitTime,reach+shape.extent+maxRock,(x,y,z,size)=>{
+    for(const [offset,radius] of lobes){
+      const u=contactFraction(offset.x-x,offset.y-y,offset.z-z,path,radius+size)
+      nearest=Math.min(nearest,u)
     }
   })
-  return nearest<=reach?Math.max(0,nearest/speed):null
+  return nearest<=1?nearest*reach/speed:null
 }

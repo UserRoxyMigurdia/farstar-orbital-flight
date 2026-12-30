@@ -2,6 +2,8 @@ import {division} from './cruise.js'
 import {holeOrbit} from './blackhole.js'
 import {experiments} from './research.js'
 import {routes,worlds,orbitSpeed} from './system.js'
+import {solarChart,courseFacts} from './solar-nav.js'
+import {sunWorld} from './solar.js'
 import {by} from './hud.js'
 import chart from '../assets/chart.jpg'
 import lens from '../assets/lens.jpg'
@@ -97,7 +99,28 @@ export function navigation(f,world,actions){
   const wrapper=by('navigator'),list=by('destinations'),main=by('ephemeris')
   const g=main.getContext('2d')
   const buttons=[],images=new Map()
-  let low=false
+  function control(id,label,key,before){
+    const button=document.createElement('button'),shortcut=document.createElement('i')
+    shortcut.textContent=key
+    button.id=id
+    button.setAttribute('aria-keyshortcuts',key)
+    button.append(label,shortcut)
+    by(before).before(button)
+    return button
+  }
+  const toggle=control('solarMode','太阳系','M','navClose')
+  toggle.setAttribute('aria-label','切换太阳系航图')
+  const far=control('farTrial','远轨试飞','K','depart')
+  const course=control('worldCourse','直航标记','F','depart')
+  const sun=control('markSun','标记太阳','0','tickMarks')
+  const map=canvas(1)
+  map.id='solarMap'
+  map.hidden=true
+  map.setAttribute('aria-hidden','true')
+  main.after(map)
+  const plot=solarChart(map,f,select)
+  list.setAttribute('aria-label','选择目标天体')
+  let low=false,solar=false
   let selected=null,busy=false,artReady=false,atlas,ring,black
   const current=()=>selected===f.world
   function imageFor(w){
@@ -106,7 +129,7 @@ export function navigation(f,world,actions){
     return images.get(w.id)
   }
   function draw(){
-    if(!selected||!artReady)return
+    if(solar||!selected||!artReady)return
     g.clearRect(0,0,main.width,main.height)
     const img=imageFor(selected)
     let seed=32713
@@ -148,20 +171,33 @@ export function navigation(f,world,actions){
   function select(w){
     if(busy)return
     selected=w
-    const here=current(),hole=w.id==='hole'
+    const here=current(),hole=w.id==='hole',star=w===sunWorld
+    if(hole)solar=false
+    wrapper.classList.toggle('solar',solar)
+    toggle.hidden=f.deep
+    toggle.setAttribute('aria-pressed',String(solar))
+    toggle.firstChild.textContent=solar?'天体图':'太阳系'
+    text('navTitle',solar?'太阳系航图':f.solar?'行星导航':'星门航线')
     by('chartPrediction').hidden=!hole
-    const playable=w.id==='saturn'&&!f.started&&!f.trial&&(f.fast||low)
+    const playable=w.id==='saturn'&&!f.solar&&!f.started&&!f.trial&&(f.fast||low)
     by('ringTrial').hidden=!playable
-    by('portMode').hidden=w.id!=='saturn'||here
+    by('portMode').hidden=w.id!=='saturn'||here||f.solar
+    by('depart').hidden=f.solar||star
+    sun.hidden=!solar||star
+    const canTryFar=f.heavy&&!f.started&&!f.trial&&f.body==='earth'
+    far.hidden=!canTryFar||!here
+    course.hidden=f.deep||hole
     text('portMode',low?'近环港':'高轨门')
-    text('targetName',w.name)
-    text('targetCode',english[w.index-1].toUpperCase())
+    text('targetName',star?'太阳':w.name)
+    text('targetCode',star?'SUN':english[w.index-1].toUpperCase())
     for(const [i,el] of buttons.entries()){
       const item=routes[i]
       el.setAttribute('aria-pressed',String(item===w))
-      el.lastChild.textContent=item===f.world?'当前':f.book.has(item.id)?'已记录':item.id===f.destination?'已连接':f.visited.has(item.id)?'已抵达':''
+      el.lastChild.textContent=canTryFar&&item===f.world?'远轨试飞':f.mark==='world'&&item.id===f.course?'直航目标':
+        item===f.world?'当前':f.book.has(item.id)?'已记录':!f.solar&&item.id===f.destination?'已连接':f.visited.has(item.id)?'已抵达':''
     }
-    const facts=hole?[['观测半径',holeOrbit.toFixed(2)+' Rs'],['中继周期','47 s'],['星门口径','228 m']]:
+    const facts=(solar||f.solar)&&!hole?courseFacts(f,w):
+      hole?[['观测半径',holeOrbit.toFixed(2)+' Rs'],['中继周期','47 s'],['星门口径','228 m']]:
       [['轨道高度',fmt(w.height)+' km'],['环绕速度',orbitSpeed(w).toFixed(2)+' km/s'],['星门口径',fmt(228*w.scale)+' m']]
     by('navFacts').replaceChildren(...facts.map(([label,value])=>{
       const row=document.createElement('div'),number=document.createElement('b')
@@ -169,21 +205,34 @@ export function navigation(f,world,actions){
       row.append(label,number)
       return row
     }))
-    text('orbiterName',hole?'深空中继台':w.satellite+'  /  '+w.task)
-    text('missionCode',w.code)
-    text('missionText',hole?'调查失联的远星 04，比较中继台两侧的回执。':'跨度约 '+w.span+' m　'+w.hardware)
-    by('logText').hidden=!f.book.has(w.id)
-    text('logText',f.book.has(w.id)?experiments[w.id].note:'')
-    if(w.id==='saturn'&&!here&&low){
+    if(!solar&&!f.solar){
+      text('orbiterName',hole?'深空中继台':w.satellite+'  /  '+w.task)
+      text('missionCode',w.code)
+      text('missionText',hole?'调查失联的远星 04，比较中继台两侧的回执。':'跨度约 '+w.span+' m　'+w.hardware)
+      by('logText').hidden=!f.book.has(w.id)
+      text('logText',f.book.has(w.id)?experiments[w.id].note:'')
+    }
+    if(solar||f.solar){
+      by('logText').hidden=true
+      text('orbiterName',hole?'太阳系外目标':solar?'日心黄道面投影':'行星直航')
+      text('missionCode',hole?'R-17':'SOL  /  0'+w.index)
+      text('missionText',star?'航标指向太阳中心。请手动调整航向与速度，为近太阳飞越保留足够的侧向速度。':
+        hole?'日心空间内没有星门。进入行星引力区后可连接黑洞星门。':
+        '直航只标记行星中心。接近速度为正时正在靠近，请手动修正航向，提前制动。')
+    }else if(w.id==='saturn'&&!here&&low){
       text('missionText','近环港　与冰群同向绕行。用常规推进靠近环面，注意避开冰块。')
       by('navFacts').children[0].replaceChildren('出门环高',Object.assign(document.createElement('b'),{textContent:'105 m'}))
       by('navFacts').children[1].querySelector('b').textContent=(Math.sqrt(w.mu/division.radius)/1000).toFixed(2)+' km/s'
-    }else if(playable)text('missionText','高轨门　120 秒手动穿环。点下方高轨门或按 U 切换至近环港，低速飞入冰群。')
-    else if(w.id==='saturn'&&!here&&!f.fast)text('missionText','运输艇可从近环港进入冰群。点高轨门或按 U 切换。')
-    else if(w.id==='saturn'&&f.fast)text('missionText','按 4 标记卡西尼缝，X 切换场推进。到达环面前注意制动。')
-    text('depart',here?(hole?'返回飞船':'标记本地卫星'):'连接并标记星门'+(matchMedia('(pointer:coarse)').matches?'':'　G'))
-    text('navHint',here?'标记不改变航向和速度。':'穿过门环中心才会跃迁。出门时保留速度。')
+    }else if(playable&&f.heavy)text('missionText','高轨门　超高速飞行前需完成 120 秒抗压准备。切换至近环港可低速飞入冰群。')
+    else if(playable)text('missionText','高轨门　120 秒手动穿环。点下方高轨门或按 U 切换至近环港，低速飞入冰群。')
+    else if(w.id==='saturn'&&!here&&!f.fast)text('missionText','常规推进舰可从近环港进入冰群。点高轨门或按 U 切换。')
+    else if(w.id==='saturn'&&f.fast&&!f.heavy)text('missionText','按 4 标记卡西尼缝，X 切换场推进。到达环面前注意制动。')
+    if(!far.hidden)text('missionText','远轨试飞从距地心 43 万公里处开始。全员抗压准备需 120 秒，接近地球前请预留制动距离。')
+    const compact=matchMedia('(pointer:coarse),(max-width:745px)').matches
+    text('depart',here?(hole?'返回飞船':'标记本地卫星'):compact?'连接星门':'连接并标记星门　G')
+    text('navHint',star?'太阳没有星门。':f.solar?'日心空间内没有星门。':here?'标记不改变航向和速度。':'穿过门环中心才会跃迁。出门时保留速度。')
     by('navError').hidden=true
+    plot(solar?w:null)
     draw()
   }
   for(const w of routes){
@@ -197,7 +246,7 @@ export function navigation(f,world,actions){
     list.append(btn);buttons.push(btn)
   }
   async function confirm(){
-    if(busy||wrapper.hidden)return
+    if(busy||wrapper.hidden||by('depart').hidden)return
     const w=selected
     if(current()){
       actions.resume()
@@ -245,6 +294,25 @@ export function navigation(f,world,actions){
     low=!low
     select(selected)
   }
+  function direct(){
+    if(!busy&&!course.hidden&&f.setCourse(selected.id))actions.resume()
+  }
+  function markSun(){
+    if(!busy&&!f.deep&&f.setCourse('sun'))actions.resume()
+  }
+  function startFar(){
+    if(!busy&&!far.hidden)actions.far()
+  }
+  function changeMap(){
+    if(busy||toggle.hidden)return
+    solar=!solar
+    if(selected===sunWorld)select(worlds[f.body]||worlds.earth)
+    else select(selected.id==='hole'?f.courseWorld:selected)
+  }
+  toggle.onclick=changeMap
+  sun.onclick=markSun
+  far.onclick=startFar
+  course.onclick=direct
   by('portMode').onclick=changePort
   by('ringTrial').onclick=trial
   by('depart').onclick=()=>confirm()
@@ -254,19 +322,23 @@ export function navigation(f,world,actions){
       if(busy||f.arrival||f.result)return
       actions.pause()
       low=f.lowLink
+      if(restore!==true)solar=f.solar||f.mark==='world'
       text('shipName',f.callsign+'　/　NAV')
-      text('currentOrbit',f.world.name+'轨道')
+      text('currentOrbit',f.solar?'日心空间':f.world.name+'轨道')
       text('navProgress','观测记录　'+f.book.count+' / 8')
       wrapper.hidden=false
-      select(restore===true?selected:worlds[f.destination])
+      select(restore===true&&selected?selected:solar?f.courseWorld:worlds[f.destination])
       by('console').focus({preventScroll:true})
       by('console').scrollTop=0
       if(!prepared){prepared=true;prepare().catch(()=>{prepared=false})}
     },
     key(code){
       if(busy)return
+      if(code==='Digit0'||code==='Numpad0')return markSun()
       if(code==='KeyU')return changePort()
-      if(code==='KeyK')return trial()
+      if(code==='KeyK')return far.hidden?trial():startFar()
+      if(code==='KeyF'||(code==='Enter'&&(f.solar||solar)))return direct()
+      if(code==='KeyM')return changeMap()
       if(code==='KeyO'&&selected.id==='hole')return actions.predict()
       if(['Escape','KeyN','KeyP'].includes(code))return actions.resume()
       if(code==='Enter'||code==='KeyG')return confirm()

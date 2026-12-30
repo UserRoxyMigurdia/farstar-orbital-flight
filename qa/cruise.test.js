@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {Flight,stepSize} from '../src/flight.js'
-import {cruiseLimit,fieldAcceleration,fieldCapacity,ringState,ringCrossing,polarAxis,division} from '../src/cruise.js'
+import {fieldAcceleration,fieldCapacity,ringState,ringCrossing,polarAxis,division} from '../src/cruise.js'
 import {codes,travel} from './inputs.mjs'
 
 function run(f,n,...keys){
@@ -119,7 +119,10 @@ test('new and legacy drive envelopes, surface impacts and fast hardware collisio
   run(j,1)
   assert.equal(j.result,'surfaceImpact')
   const k=sortie()
-  k.p.set(0,0,cruiseLimit+1e3)
-  run(k,1)
-  assert.equal(k.result,'away')
+  k.p.set(0,0,350e6-1000)
+  k.v.set(0,0,800000)
+  run(k,120)
+  assert.equal(k.result,'')
+  assert.equal(k.body,'saturn')
+  assert.ok(k.p.z>350e6)
 })

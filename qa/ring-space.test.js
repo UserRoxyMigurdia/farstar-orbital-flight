@@ -74,7 +74,7 @@ test('a rendered ice block collides even when both physics samples miss the laye
     }
   }
   assert.ok(nearest.length()<250)
-  const rock=[...observe(f.p,0,250).values()].find(({offset})=>offset.distanceTo(nearest)<1e-4)
+  const [iceId,rock]=[...observe(f.p,0,250)].find(([,r])=>r.offset.distanceTo(nearest)<1e-4)
   assert.ok(rock)
   const dt=1/120
   const crossing=(center,speed)=>{
@@ -86,6 +86,52 @@ test('a rendered ice block collides even when both physics samples miss the laye
   assert.equal(crossing(f.p.clone().add(nearest),1),true)
   assert.equal(crossing(f.p,1),false)
   assert.equal(crossing(f.p,720000),false)
+  // The fracture replay owns the impacted piece. The local ice renderer
+  // must not leave the intact duplicate at the same position.
+  render({...f,impact:{iceId}},camera)
+  for(const mesh of group.children.filter(m=>m.visible&&m.isInstancedMesh)){
+    for(let i=0;i<mesh.count;i++){
+      mesh.getMatrixAt(i,matrix)
+      assert.ok(new Vector3().setFromMatrixPosition(matrix).distanceTo(nearest)>1e-4)
+    }
+  }
   render({...f,body:'earth'},camera)
   assert.equal(group.visible,false)
+})
+
+function verticalPass(radius,hull){
+  const dt=1/120
+  const state=ringOrbit(0,radius,0,0)
+  const v=state.v.clone().addScaledVector(state.normal,-720000)
+  const prior=state.p.clone().addScaledVector(v,-dt/2)
+  const f={...state,p:state.p.clone().addScaledVector(v,dt/2),hull,body:'saturn',v,orbitTime:dt/2,time:4}
+  const collided=iceImpact(f,prior,dt)
+  return {collided,f}
+}
+
+test('the large YX-12 envelope can strike ice cleared by a short hull',()=>{
+  const radius=division.radius+32
+  assert.ok(!verticalPass(radius,'keel').collided)
+  const {collided,f}=verticalPass(radius,'heavy')
+  assert.ok(collided)
+  const hit=f.impact
+  assert.equal(hit.kind,'iceImpact')
+  assert.ok(hit.fraction>.49&&hit.fraction<.5)
+  assert.ok(Math.abs(hit.normal.length()-1)<1e-9&&hit.normal.dot(hit.velocity)<0)
+  assert.ok(Math.abs(hit.velocity.length()-720000)<1&&hit.otherMass>0)
+  const local=observe(f.p,f.orbitTime,40).get(hit.iceId)
+  assert.ok(local)
+  assert.equal(local.size,hit.radius)
+  const center=hit.contact.clone().addScaledVector(hit.normal,-hit.radius)
+  assert.ok(center.distanceTo(local.offset)<1e-4)
+  assert.ok(Math.abs(f.time-4+(1-hit.fraction)/120)<1e-10)
+})
+
+test('a fast descent through the B ring stops at the first of several contacts',()=>{
+  const {collided,f}=verticalPass(112e6,'heavy')
+  assert.ok(collided)
+  // This column meets seven rocks. The third scan candidate reaches the
+  // hull at +11.592 m, earlier than the first scan candidate at +10.176 m.
+  assert.equal(f.impact.iceId,616863466)
+  assert.ok(Math.abs(ringMotion(f).height-11.592)<.002)
 })

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {run,mobile} from './browser.mjs'
+import {runKeel as run,mobile} from './browser.mjs'
 import {approach,brake,descend,lowPass} from './keel-inputs.mjs'
 await run(async({p,key,val,click,chart,play,shot,ticks,region})=>{
   assert.equal(await val('hullId'),'YX-08')
@@ -8,7 +8,7 @@ await run(async({p,key,val,click,chart,play,shot,ticks,region})=>{
   else await key('b')
   await ticks(1)
   await shot('bay')
-  for(const h of ['transport','falcon','keel']){
+  for(const h of ['transport','falcon','sail','torch','tower','cargo','halo','heavy','keel']){
     await click('[data-hull="'+h+'"]')
     await ticks(2)
   }
@@ -71,5 +71,5 @@ await run(async({p,key,val,click,chart,play,shot,ticks,region})=>{
     assert.match(await val('signal'),/穿越卡西尼缝/)
     await shot('cleared')
   }
-  console.log('Three hulls, manual controls and real-space ice flight PASS')
+  console.log('Nine hulls, manual controls and real-space ice flight PASS')
 })

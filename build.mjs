@@ -21,7 +21,7 @@ https://pds-atmospheres.nmsu.edu/data_and_services/atmospheres_data/Cassini/sci-
 Three.js and its addons
 ${readFileSync('node_modules/three/LICENSE','utf8')}
 -->`
-const out=source('shell.html').replace('/*STYLE*/',()=>source('hud.css'))
+const out=source('shell.html').replace('/*STYLE*/',()=>source('hud.css')+'\n'+source('solar-nav.css'))
   .replace('<head>','<head>\n'+attribution)
   .replace(/\r\n/g,'\n')
   .replace('/*CODE*/',()=>bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script'))

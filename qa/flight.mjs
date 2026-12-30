@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {run} from './browser.mjs'
+import {runKeel as run} from './browser.mjs'
 import {dock as direct} from './keel-inputs.mjs'
 await run(async({p,key,click,ticks,play,shot,connect,mark,val,region})=>{
   await shot('ready')

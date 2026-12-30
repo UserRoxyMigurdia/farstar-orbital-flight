@@ -1,4 +1,8 @@
-import {drive,fieldAcceleration,fieldCapacity,cruiseLimit,ringCrossing,ringTarget,polarAxis} from './cruise.js'
+import {drive,fieldAcceleration,fieldCapacity,ringCrossing,ringTarget} from './cruise.js'
+import {Titan,reserve,dry,exhaust,propellant} from './titan.js'
+import {sunWorld,highOrbit,solarStep,leaveOrbit,targetMotion,moonGravity,moonCollisions,surfaceHit} from './solar.js'
+import {prototypes} from './prototypes.js'
+import {explorers,newSail,reef,sunlight} from './explorers.js'
 import {Helm} from './helm.js'
 import {harbor,fleet} from './harbor.js'
 import {iceImpact,ringMotion,ringOrbit} from './ring-space.js'
@@ -6,7 +10,7 @@ import {tides} from './blackhole.js'
 import {Vector3, Quaternion, Euler} from 'three'
 import {Logbook} from './research.js'
 import {receive,notice} from './instruments.js'
-import {Survey,sites} from './survey.js'
+import {Survey,sites,beam} from './survey.js'
 import {worlds,isOuterPort,hitsOutrigger} from './system.js'
 const V=(...args)=>new Vector3(...args)
 export const earthRadius=6371000, mu=3.986004418e14, radius=earthRadius+420000
@@ -73,18 +77,23 @@ function stationImpact(p,t){
 export class Flight{
   constructor(book=new Logbook(),hull='keel'){this.book=book;this.hull=hull;this.reset()}
   reset(){
-    this.helm=new Helm()
+    this.impact=null
+    this.wreckTime=0
+    this.course='earth'
+    this.far=false
+    this.helm=this.heavy?new Titan():new Helm()
+    this.rig=this.sail?newSail(false):null
     this.low=this.lowLink=false
     this.berth=null
     this.cruise=this.extended=this.trial=false
-    this.charge=fieldCapacity
+    this.charge=this.capacity
     this.ringPass=null
     this.exited=0
     this.p=V(0,0,1500)
     this.v=V()
     this.roll=this.yaw=this.pitch=this.aimYaw=this.aimPitch=this.aimRoll=0
     this.q=new Quaternion()
-    this.fuel=initialFuel
+    this.fuel=this.tank
     this.time=0
     this.orbitTime=0
     this.started=false
@@ -119,12 +128,29 @@ export class Flight{
   }
   get callsign(){return fleet[this.hull].id}
   get keel(){return this.hull==='keel'}
-  get fast(){return this.hull!=='transport'}
-  get inHangar(){return this.body==='earth'&&(!this.started||this.result==='docked')}
+  get variant(){return prototypes[this.hull]}
+  get heavy(){return this.hull==='heavy'||!!this.variant}
+  get sail(){return this.hull==='sail'}
+  get explorer(){return explorers[this.hull]}
+  get modern(){return this.keel||this.heavy||!!this.explorer}
+  get tank(){return this.variant?.fuel??(this.heavy?propellant:this.explorer?.fuel??initialFuel)}
+  get dockMin(){return this.variant?.dock??this.explorer?.dock??(this.heavy?27:12)}
+  get dockMax(){return this.dockMin+(this.heavy?19:18)}
+  get clearance(){return this.sail?Math.max(23,56*(.1+.9*this.rig.spread)):this.variant?.extent??(this.heavy?28:this.explorer?.extent??11)}
+  get surveyOffset(){return this.explorer||this.variant?Math.ceil(this.clearance-8):0}
+  get contactRadius(){return this.explorer||this.variant?this.clearance:this.heavy?27:8}
+  get capacity(){return this.heavy?reserve:fieldCapacity}
+  get solar(){return this.body==='sun'}
+  get courseWorld(){return this.course==='sun'?sunWorld:worlds[this.course]}
+  get fast(){return this.keel||this.heavy||this.hull==='falcon'}
+  get inHangar(){return this.body==='earth'&&(!this.started&&!this.trial||this.result==='docked')}
   selectHull(hull){
     if(!this.inHangar||!Object.hasOwn(fleet,hull))return false
     this.hull=hull
-    this.helm=new Helm()
+    this.rig=this.sail?newSail(this.result==='docked'):null
+    if(this.result==='docked')this.p.z=clamp(this.p.z,this.dockMin,this.dockMax)
+    this.helm=this.heavy?new Titan():new Helm()
+    this.fuel=this.tank;this.charge=this.capacity
     this.spin.setScalar(0)
     this.cruise=this.extended=false
     this.burn.setScalar(0)
@@ -136,14 +162,34 @@ export class Flight{
     return this.berth
   }
   get deep(){return this.body==='hole'}
-  get planetary(){return isOuterPort(this.body)}
-  get world(){return worlds[this.body]}
-  get gate(){return this.low?this.port.p:this.deep?zero:this.planetary?this.world.gate:gateCenter}
+  get planetary(){return !this.solar&&isOuterPort(this.body)}
+  get world(){return this.solar?sunWorld:worlds[this.body]}
+  get gate(){return this.solar?zero:this.low?this.port.p:this.deep?zero:this.planetary?this.world.gate:gateCenter}
   get normal(){return this.low?this.port.normal:this.body==='earth'?gateAxis:exitAxis}
-  get aperture(){return portalRadius*this.world.scale}
+  // Sample along long hulls and across the extended sail spars. The
+  // station volumes already include a margin around each structure.
+  touchesStation(){
+    if(this.p.lengthSq()>950**2)return false
+    if(this.p.lengthSq()<144||stationImpact(this.p,this.orbitTime))return true
+    if(!this.heavy&&!this.explorer)return false
+    const hit=(x,y,z)=>stationImpact(V(x,y,z).applyQuaternion(this.q).add(this.p),this.orbitTime)
+    if(this.variant)return this.variant.sections.some(([x,y,z])=>hit(x,y,z))
+    if(this.sail){
+      for(let i=0;i<4;i++){
+        const a=i*Math.PI/2+Math.PI/4+.08
+        for(let r=14;r<=55*(.1+.9*this.rig.spread);r+=10){
+          if(hit(r*Math.sin(a),r*Math.cos(a),r*.16))return true
+        }
+      }
+    }
+    const stations=this.hull==='torch'?[-49,-37,-25,-12,12,24,36,47]:this.sail?[-19,-10,10,18]:[-21,-10,10,21]
+    return stations.some(z=>hit(0,0,z))
+  }
+  get aperture(){return this.solar?0:portalRadius*this.world.scale}
   get passageTime(){return this.arrival>0?(1-this.arrival)*passageSeconds:(this.field-1)*.72}
   get target(){
     switch(this.mark){
+      case 'world':return targetMotion(this,this.course).p
       case 'ring':{
         if(!this.besideIce)return ringTarget(this.orbitTime)
         const {height,normal}=ringMotion(this)
@@ -152,14 +198,15 @@ export class Flight{
       case 'gate':return this.gate
       case 'probe':return this.world.site
       case 'relay':return sites[1]
-      case 'axis':return sites[2]
+      case 'axis':return this.surveyOffset?sites[2].clone().addScaledVector(beam,this.surveyOffset):sites[2]
       case 'wreck':return sites[3]
       default:return zero
     }
   }
   get distance(){return this.p.distanceTo(this.target)}
-  get deltaV(){return this.cruise?this.charge:exhaustSpeed*Math.log1p(this.fuel/dryMass)}
-  get fuelPercent(){return 100*this.fuel/initialFuel}
+  get deltaV(){return this.cruise?this.charge:this.heavy?exhaust*Math.log1p(this.fuel/(this.variant?.dry??dry)):
+    (this.explorer?.exhaust??exhaustSpeed)*Math.log1p(this.fuel/(this.explorer?.dry??dryMass))}
+  get fuelPercent(){return 100*this.fuel/this.tank}
   get speed(){return this.v.length()}
   get altitude(){return this.deep?null:this.p.clone().add(this.world.radial).length()/1000-this.world.eq}
   get besideIce(){
@@ -168,6 +215,7 @@ export class Flight{
     return (this.low||Math.abs(area.height)<15000)&&area.radius>74520e3&&area.radius<136820e3
   }
   get relative(){
+    if(this.mark==='world')return targetMotion(this,this.course).relative
     if(this.besideIce)return ringMotion(this).relative
     if(!this.low)return this.v
     return this.mark==='gate'?this.v.clone().sub(this.port.v):this.mark==='probe'?this.v:ringMotion(this).relative
@@ -177,7 +225,7 @@ export class Flight{
   get stopDistance(){
     // Estimate for a full S firing with prograde aligned to the nose.
     const z=Math.max(0,-this.localSpeed.z)
-    if(this.keel)return z*z/(2*this.helm.retro(this))
+    if(this.modern)return z*z/(2*this.helm.retro(this))
     return this.cruise?z*z/(2*fieldAcceleration):z*z*(dryMass+this.fuel)/130000
   }
   get orbitalSpeed(){return this.deep?null:V().crossVectors(this.world.omega,this.p.clone().add(this.world.radial)).add(this.v).length()/1000}
@@ -187,10 +235,17 @@ export class Flight{
     const t=-offset.dot(normal)/velocity.dot(normal)
     if(!Number.isFinite(t)||t<=0)return null
     const radius=offset.addScaledVector(velocity,t).length()
-    return {t,radius,clear:radius<this.aperture-11}
+    return {t,radius,clear:radius<this.aperture-this.clearance}
   }
   toggleDrive(){
-    if(!this.fast||this.deep||this.arrival||this.result)return false
+    if(this.arrival||this.result)return false
+    if(this.sail){
+      this.rig.open=!this.rig.open
+      this.notify(this.rig.open?'展开光帆　·　注意周边净空':'收回光帆　·　帆杆缩回')
+      return true
+    }
+    if(!this.fast||this.deep)return false
+    if(this.heavy)return this.helm.request(this)
     this.cruise=!this.cruise
     if(this.cruise)this.extended=true
     this.notify(this.cruise?'场推进　·　小心高速接近':'常规推进　·　交会模式')
@@ -208,7 +263,8 @@ export class Flight{
     this.mark='ring'
     this.extended=this.trial=true
     if(low){
-      const orbit=ringOrbit()
+      if(this.sail)this.rig=newSail(true)
+      const orbit=ringOrbit(0,undefined,this.variant?.ice)
       this.low=true
       this.p.copy(orbit.p)
       this.v.copy(orbit.v)
@@ -216,14 +272,40 @@ export class Flight{
       this.syncAngles()
       return
     }
-    this.cruise=true
+    this.cruise=!this.heavy
     this.yaw=this.aimYaw=this.keel?.21831349:.2185
     this.pitch=this.aimPitch=this.keel?-.82813797:-.8283
     this.roll=this.aimRoll=this.keel?2.976534:2.47
     this.q.setFromEuler(new Euler(this.pitch,this.yaw,this.roll,'YXZ'))
     this.v.set(0,0,-24).applyQuaternion(this.q)
   }
+  startFar(){
+    if(!this.heavy)return false
+    this.reset()
+    this.far=this.trial=true
+    this.mark='world'
+    const state=highOrbit('earth',this.orbitTime,430e6)
+    this.p.copy(state.p);this.v.copy(state.v);this.q.copy(state.q)
+    this.spin.copy(state.spin)
+    this.syncAngles()
+    return true
+  }
+  setCourse(id){
+    if(this.deep||this.arrival||this.result||id==='hole'||(id!=='sun'&&!Object.hasOwn(worlds,id)))return false
+    this.course=id
+    return this.designate('world')
+  }
+  changedFrame(){
+    this.low=this.lowLink=false
+    this.field=this.link=0
+    this.firstFix=this.survey.sample=null
+    this.mark='world'
+    this.visited.add(this.body)
+    this.destination=this.body==='earth'?'hole':'earth'
+    this.notify(this.solar?'进入日心空间　N 选择行星':this.world.name+'引力区　G 标记本地星门')
+  }
   setRoute(id,low=false){
+    if(this.solar)return false
     if(!Object.hasOwn(worlds,id)||id===this.body||this.arrival||this.result)return false
     this.destination=id
     this.lowLink=id==='saturn'&&low
@@ -233,7 +315,8 @@ export class Flight{
     if(this.arrival||this.result)return false
     const options=this.deep?['gate','relay','axis','wreck']:this.planetary?['gate','probe']:['gate','probe','port']
     if(this.body==='saturn'&&(this.fast||this.low))options.push('ring')
-    if(!options.includes(mark))return false
+    if(!this.deep)options.push('world')
+    if((this.solar&&mark!=='world')||!options.includes(mark))return false
     if(this.mark!==mark){
       this.mark=mark
       this.link=0
@@ -243,7 +326,7 @@ export class Flight{
   }
   steer(x,y,roll=0){
     if(this.arrival||this.result)return
-    if(this.keel){this.helm.steer(x,y,roll);this.started=true;return}
+    if(this.modern){this.helm.steer(x,y,roll);this.started=true;return}
     this.aimYaw=normAngle(this.aimYaw-x)
     this.aimPitch=clamp(this.aimPitch+y,-1.56,1.56)
     this.aimRoll=normAngle(this.aimRoll+roll)
@@ -252,8 +335,9 @@ export class Flight{
   undock(){
     if(this.result!=='docked')return false
     this.result=''
-    this.fuel=initialFuel
-    this.charge=fieldCapacity
+    this.fuel=this.tank
+    this.charge=this.capacity
+    if(this.heavy){this.helm=new Titan();this.cruise=false}
     this.v.setScalar(0)
     this.spin.setScalar(0)
     this.helm.clear()
@@ -277,7 +361,8 @@ export class Flight{
     this.low=this.lowLink
     this.lowLink=false
     this.extended=this.low||(this.extended&&this.destination!=='hole')
-    this.cruise=this.trial=false
+    if(this.heavy)this.helm.disarm(this)
+    this.cruise=this.trial=this.far=false
     this.ringPass=null
     this.body=this.destination
     this.destination=this.body==='earth'?'hole':'earth'
@@ -306,7 +391,7 @@ export class Flight{
       this.v.add(this.port.velocity)
     }
     this.syncAngles()
-    if(!this.keel)this.spin.setScalar(0)
+    if(!this.modern)this.spin.setScalar(0)
     this.helm.clear()
     this.burn.setScalar(0);this.power=0
   }
@@ -317,17 +402,22 @@ export class Flight{
     this.roll=this.aimRoll=a.z
   }
   advance(keys,dt=stepSize){
-    if(this.result||this.trial&&!this.started)return
+    if(this.result)return
+    if(this.trial&&!this.started){
+      if(this.sail)reef(this,dt)
+      return
+    }
     // Substep close to structures so a fast ship cannot tunnel through a
     // gate rim, satellite or docking port. Free cruise still runs at 120 Hz.
     const travel=(this.low?this.v.distanceTo(this.port.v):this.speed)*dt
-    if(!this.arrival&&travel>5.01&&(this.p.length()<1800+travel||this.low&&this.p.distanceTo(this.gate)<420+travel)){
+    if(!this.solar&&!this.arrival&&travel>5.01&&(this.p.length()<1800+travel||this.low&&this.p.distanceTo(this.gate)<420+travel)){
       const count=Math.ceil(travel/4)
       for(let i=0;i<count&&!this.result;i++)this.advance(keys,dt/count)
       return
     }
     const lastPort=this.low&&!this.arrival?this.port:null
     this.orbitTime+=dt
+    if(this.sail&&!this.arrival)reef(this,dt)
     if(!this.started)return
     this.time+=dt
     if(this.arrival){
@@ -344,11 +434,19 @@ export class Flight{
       return
     }
     const k=code=>keys.has(code)?1:0
+    const a=this.modern?this.helm.advance(this,keys,dt):this.legacy(k,dt)
+    if(this.sail)sunlight(this,a,this.explorer.dry+this.fuel)
+    if(this.result)return this.finish()
+    if(this.solar){
+      if(solarStep(this,a,dt))this.changedFrame()
+      this.maxSpeed=Math.max(this.maxSpeed,this.speed)
+      if(this.fuel<.001&&!this.result)this.result='fuel'
+      if(this.result)this.finish()
+      return
+    }
     const acceleration=this.deep?tides:drift
     const gravity=acceleration(this.p,this.v,this.world)
-    let a
-    if(this.keel)a=this.helm.advance(this,keys,dt)
-    else a=this.legacy(k,dt)
+    if(!this.deep)gravity.add(moonGravity(this.p,this.world,this.orbitTime-dt))
     return this.integrate(keys,dt,acceleration,gravity,a,lastPort)
   }
   legacy(k,dt){
@@ -393,9 +491,11 @@ export class Flight{
     const midP=this.p.clone().addScaledVector(this.v,dt*.5)
     const midV=this.v.clone().addScaledVector(first,dt*.5)
     const axial=this.p.clone().sub(lastPort?.p||this.gate).dot(lastPort?.normal||this.normal)
-    const prior=this.body==='saturn'?this.p.clone():null
+    const prior=this.p.clone()
     this.p.addScaledVector(midV,dt)
-    this.v.addScaledVector(acceleration(midP,midV,this.world).add(a),dt)
+    const midA=acceleration(midP,midV,this.world).add(a)
+    if(!this.deep)midA.add(moonGravity(midP,this.world,this.orbitTime-.5*dt))
+    this.v.addScaledVector(midA,dt)
     this.maxSpeed=Math.max(this.maxSpeed,this.speed)
     const delta=this.p.clone().sub(this.gate),z=delta.dot(this.normal)
     const rho=delta.addScaledVector(this.normal,-z).length()
@@ -405,30 +505,48 @@ export class Flight{
     const axialSpeed=gateSpeed.dot(this.normal)
     const eta=-z/axialSpeed
     const lead=.72
-    const bound=this.aperture-11
+    const bound=this.aperture-this.clearance
     const hit=eta>0&&eta<lead&&delta.addScaledVector(gateSpeed,eta).addScaledVector(this.normal,z).length()<bound
     this.field=hit?1-eta/lead:0
     if(rho<bound&&((axial>0&&z<=0)||(axial<0&&z>=0))){
       this.cross();return
     }
-    if(prior){
+    if(this.body==='saturn'){
       if(iceImpact(this,prior,dt))this.result='iceImpact'
       else ringCrossing(this,prior,dt)
     }
-    const w=this.world
-    if(!this.deep&&this.p.length()>=w.height*1000){
-      const pos=w.radial.clone().add(this.p)
-      const h=pos.dot(polarAxis(w,this.orbitTime))
-      if(pos.lengthSq()+h*h*((w.eq/w.polar)**2-1)<=(w.eq*1000)**2)this.result='surfaceImpact'
-    }
+    if(!this.deep&&!this.result&&(surfaceHit(this,prior,dt)||moonCollisions(this,prior,dt)))return this.finish()
     if(!this.result)receive(this,dt,keys.has('Space'))
-    const contact=this.deep?this.survey.impact(this.p):this.p.distanceTo(this.world.site)<this.world.span*.5+8
-    if(contact)this.result='contactImpact'
+    if(this.result)return this.finish()
+    const contact=this.deep?this.survey.impact(this.p,this.surveyOffset+15):
+      this.p.distanceTo(this.world.site)<this.world.span*.5+this.contactRadius
+    if(contact){
+      this.result='contactImpact'
+      const target=this.deep?(this.p.distanceTo(sites[1])<this.p.distanceTo(sites[3])?sites[1]:sites[3]):this.world.site
+      this.impact={kind:this.result,velocity:this.v.clone(),normal:this.p.clone().sub(target).normalize(),otherMass:16000}
+    }
     else if(this.planetary&&Math.abs(z)<35&&rho>135*this.world.scale&&rho<240*this.world.scale&&hitsOutrigger(this.body,this.low?this.p.clone().sub(this.gate).applyQuaternion(this.port.q.clone().invert()):this.p.clone().sub(this.gate)))this.result='gateImpact'
     else if(Math.abs(z)<22*this.world.scale && rho>=bound && rho<155*this.world.scale)this.result='gateImpact'
-    else if(this.body==='earth'&&(this.p.length()<12 || stationImpact(this.p,this.orbitTime)))this.result='impact'
+    else if(this.body==='earth'&&this.touchesStation())this.result='impact'
     else if(this.fuel<.001)this.result='fuel'
-    else if(this.p.length()>(this.extended?cruiseLimit:12000))this.result='away'
-    if(this.result){this.burn.setScalar(0);this.power=0;this.spin.setScalar(0)}
+    else if(this.deep&&this.p.length()>12000)this.result='away'
+    if(this.result)this.finish()
+    else if(!this.deep&&leaveOrbit(this))this.changedFrame()
+  }
+  finish(){
+    if(!this.impact&&(this.result==='impact'||this.result.endsWith('Impact'))){
+      const velocity=this.result==='iceImpact'?ringMotion(this).relative:
+        this.result==='gateImpact'&&this.low?this.v.clone().sub(this.port.v):this.v.clone()
+      const normal=velocity.clone().negate().normalize()
+      if(!normal.lengthSq())normal.set(0,0,1)
+      const otherMass=this.result==='contactImpact'?16000:this.result==='iceImpact'?18000:Infinity
+      this.impact={kind:this.result,velocity,normal,otherMass}
+    }
+    if(this.impact){
+      this.impact.spin=this.spin.clone()
+      if(!this.deep)this.impact.spin.add(this.world.omega.clone().applyQuaternion(this.q.clone().invert()))
+    }
+    this.burn.setScalar(0);this.power=0;this.spin.setScalar(0)
+    this.helm.clear()
   }
 }

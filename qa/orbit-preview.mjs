@@ -1,6 +1,6 @@
 // One orbit from the in-game preview. Capture the rendered canvas on the
 // 120× clock, without overlays, frame interpolation or changes to flight.
-import {run} from './browser.mjs'
+import {runKeel as run} from './browser.mjs'
 import {period} from '../src/blackhole.js'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'

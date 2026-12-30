@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {run} from './browser.mjs'
+import {runKeel as run} from './browser.mjs'
 
 await run(async({p,ticks,click,val,shot,mark,connect})=>{
   const client=await p.context().newCDPSession(p)

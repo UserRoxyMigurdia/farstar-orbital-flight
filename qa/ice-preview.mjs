@@ -1,6 +1,6 @@
 // Continuous 1x flight from the Earth aperture to the orbiting fragments.
 // No save loads or state changes other than ordinary game input.
-import {run} from './browser.mjs'
+import {runKeel as run} from './browser.mjs'
 import {approach} from './keel-inputs.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'

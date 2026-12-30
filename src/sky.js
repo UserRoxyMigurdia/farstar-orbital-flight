@@ -1,3 +1,5 @@
+import {earthMoon,frameRotation,sunDirection} from './solar.js'
+import {solarUniforms,solarGLSL} from './solar-light.js'
 import {makeGas} from './accretion.js'
 import {holeOrbit,beta,gamma,period as gatePeriod,radial as orbitOut,prograde,shadow,diskInner,diskOuter,diskAt,orbitMatrix} from './blackhole.js'
 import * as T from 'three'
@@ -22,7 +24,7 @@ uniform vec3 toSun, toMoon, radial;
 uniform vec3 passes[2];
 uniform mat3 earthRotation, toSpace, cameraRotation;
 uniform vec2 frame;
-uniform float clock;
+uniform float clock,moonSize;
 vec2 spherical(vec3 v){
  return vec2(atan(v.z,v.x)*.15915494+.5,asin(clamp(v.y,-1.,1.))*.31830989+.5);
 }
@@ -44,14 +46,10 @@ vec3 stellar(vec2 co,float count,float threshold,float scale){
  float d=dot(p,p)*scale;
  return (exp(-d)+.089*exp(-.068*d))*val*col;
 }
+vec3 deepStars(vec3 d);
+bool occluded=false;
 vec3 space(vec3 rd) {
- vec3 dir=toSpace*rd;
- vec3 gal=mat3(.81,.49,.33,-.55,.82,.13,-.21,-.28,.94)*dir;
- vec2 skyUV=spherical(normalize(gal));
- vec3 nebula=texture2D(starMap,skyUV).rgb;
- vec3 bg=vec3(.005,.011,.022)+pow(nebula,vec3(1.26))*vec3(.25,.26,.28);
- vec2 s=vec2(skyUV.x*2.,skyUV.y);
- bg+=stellar(s,320.,.91,250.)*.24+stellar(s,510.,.83,145.)*.104+stellar(s,110.,.946,890.)*.47;
+ vec3 bg=deepStars(toSpace*rd);
  // Sunlight caught by two distant spacecraft. Unit angular directions are
  // updated in the local orbital frame; the background stars remain inertial.
  for(int i=0;i<2;i++){
@@ -65,9 +63,9 @@ vec3 space(vec3 rd) {
    }
  }
  float md=dot(rd,toMoon);
- if(md>.9989){
+ if(md>0.&&md*md>1.-moonSize*moonSize-.00001){
    vec3 p=rd*md-toMoon;
-   float z=.006*.006-dot(p,p);
+   float z=moonSize*moonSize-dot(p,p);
    float alpha=smoothstep(-.000006,.000006,z);
    vec3 n=normalize(p-rd*sqrt(max(z,0.)));
    float l=dot(n,toSun);
@@ -147,9 +145,9 @@ vec3 airglow(vec3 rd,float b,float disc){
 }
 vec3 earthSky(vec3 rd){
  float b=dot(radial,rd);
- float h=dot(radial,radial)-1.;
+ float h=max(0.,dot(radial,radial)-1.);
  float disc=b*b-h;
- float altitude=-b-sqrt(h);
+ float altitude=(-b-sqrt(h))*max(1.,sqrt(h)*2.7);
  float size=dot(rd,toSun);
  float r=length(rd-toSun);
  vec3 rgb;
@@ -158,7 +156,7 @@ vec3 earthSky(vec3 rd){
     vec3 n=normalize(radial+rd*(-b-sqrt(max(0.,disc))));
     vec3 cloudN=normalize(radial+rd*(-b-sqrt(max(0.,disc+.00314))));
     rgb=earth(n,clamp(-dot(n,rd),0.,1.),dot(n,toSun),dot(reflect(rd,n),toSun),cloudN);
-    visible=0.;
+    visible=0.;occluded=true;
  }else{
     rgb=space(rd);
  }
@@ -183,7 +181,7 @@ vec3 earthSky(vec3 rd){
  rgb+=glow*visible*smoothstep(-.345,-.323,dot(normalize(radial),toSun))*smoothstep(.6,.96,size);
  return rgb;
 }
-`+planetShader+lensing
+`+planetShader+solarGLSL+lensing
 // The sky pass stores compressed disk radiance in alpha before drawing
 // the local hardware. Filter that signal, so the glow follows the actual
 // lensed, partially obscured gas and never the outline of the shadow.
@@ -236,7 +234,8 @@ export async function makeSky(scene,renderer,stationTexture){
     t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
     return t
   }))
-  const u={}
+  const u={moonSize:{value:.0045}}
+  const solar=solarUniforms(u)
   const planetary=await preparePlanets(u,loader,renderer,limit)
   const horizontal=V().crossVectors(beam,V(0,1,0)).normalize()
   const vertical=V().crossVectors(horizontal,beam)
@@ -277,7 +276,8 @@ export async function makeSky(scene,renderer,stationTexture){
     u.frame.value.set(size*camera.aspect,size)
     u.clock.value=time
     planetary.update(flight,camera)
-    u.gateRadius.value=flight.aperture
+    solar(flight,camera)
+    u.gateRadius.value=flight.aperture||1
     mask.scale.setScalar(flight.world.scale)
     u.animation.value=timeVisual
     u.orbitTurns.value=(time%gatePeriod)/gatePeriod
@@ -290,19 +290,23 @@ export async function makeSky(scene,renderer,stationTexture){
     u.phase.value=flight.passageTime
     u.aperture.value=flight.field
     mask.position.copy(flight.gate).sub(flight.p)
-    mask.visible=flight.field<.74&&flight.arrival===0
+    mask.visible=!flight.solar&&flight.field<.74&&flight.arrival===0
     if(flight.low)mask.quaternion.copy(flight.port.q)
     else mask.quaternion.setFromUnitVectors(forward,flight.normal)
     u.gatePos.value.copy(mask.position).sub(camera.position)
     u.gateNormal.value.copy(flight.normal)
     u.gateRight.value.crossVectors(V(0,1,0),flight.normal).normalize()
     u.gateUp.value.crossVectors(flight.normal,u.gateRight.value)
-    u.toSun.value.copy(sun0).applyAxisAngle(axis,-rate*time)
-    u.toMoon.value.copy(moon0).applyAxisAngle(axis,-rate*time)
+    if(flight.body==='earth')u.toSun.value.copy(u.solarDisc.value)
+    else u.toSun.value.copy(sunDirection('earth',time))
+    const relative=earthMoon(time).p.sub(flight.body==='earth'?flight.p:earthExit).sub(camera.position)
+    u.moonSize.value=Math.min(.99999,1737400/relative.length())
+    u.toMoon.value.copy(relative).normalize()
     u.passes.value[0].set(-.39,.164,-1).normalize().applyAxisAngle(up,-.0116*time)
     u.passes.value[1].set(.237,-.092,-1).normalize().applyAxisAngle(axis,.0058*time)
     u.cameraRotation.value.setFromMatrix4(camera.matrixWorld)
-    u.toSpace.value.setFromMatrix4(m.makeRotationAxis(axis,rate*time))
+    u.toSpace.value.setFromMatrix4(m.makeRotationFromQuaternion(frameRotation('earth',time)))
+    m.makeRotationAxis(axis,rate*time)
 
     u.earthRotation.value.setFromMatrix4(m.premultiply(mapFrame).premultiply(new T.Matrix4().makeRotationY(.00007292*time)))
     u.radial.value.copy(radial)
