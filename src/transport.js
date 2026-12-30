@@ -8,7 +8,7 @@ const up=V(0,1,0),ahead=V(0,0,1)
 
 // Sample an expanding, optically thin plume with overlapping Gaussian slices.
 // All lit nozzles share one draw call, including during compound manoeuvres.
-function exhaust(root,jets){
+export function exhaust(root,jets){
   const geo=new T.InstancedBufferGeometry(),points=[],indices=[]
   for(let i=0;i<32;i++){
     const u=i/31,z=u*(.54+.46*u),k=i*4

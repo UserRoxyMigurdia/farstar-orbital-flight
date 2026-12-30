@@ -8,6 +8,18 @@ import {codes} from './inputs.mjs'
 import {worlds} from '../src/system.js'
 
 export const mobile=process.argv.includes('--touch')
+// Existing campaigns use recorded YX-07S inputs. Board it in the game
+// before playing them, without writing simulation state into the page.
+export function runLegacy(test,options){
+  return run(async ctx=>{
+    await ctx.key('b')
+    await ctx.key('2')
+    await ctx.key('Enter')
+    await ctx.ticks(0)
+    assert.equal(await ctx.val('hullId'),'YX-07S')
+    return test(ctx)
+  },options)
+}
 export async function run(test,{touch=mobile,width=1152,height=720}={}){
   const b=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
   const p=await b.newPage({offline:true,viewport:touch?{width:390,height:844}:{width,height},hasTouch:touch,isMobile:touch})

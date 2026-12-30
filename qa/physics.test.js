@@ -9,9 +9,9 @@ const run=(f,duration,...codes)=>{
   const keys=new Set(codes)
   for(let i=0;i<Math.round(duration/stepSize)&&!f.result;i++)f.advance(keys)
 }
-const launch=()=>{const f=new Flight();f.started=true;return f}
+const launch=()=>{const f=new Flight(undefined,'transport');f.started=true;return f}
 test('the orbit moves before launch without changing propellant or mission time',()=>{
-  const f=new Flight(),fuel=f.fuel
+  const f=new Flight(undefined,'transport'),fuel=f.fuel
   run(f,18)
   assert.ok(Math.abs(f.orbitTime-18)<1e-7)
   assert.equal(f.time,0)
@@ -304,7 +304,7 @@ test('a logbook stores evidence, not a running spacecraft or a partial exposure'
   f.book.tune(5)
   run(f,5,'KeyW')
   f.book.save(store)
-  const b=new Flight()
+  const b=new Flight(undefined,'transport')
   b.book.load(store)
   assert.equal(b.speed,0)
   assert.equal(b.link,0)
@@ -312,7 +312,7 @@ test('a logbook stores evidence, not a running spacecraft or a partial exposure'
   assert.equal(b.book.frequency,1425)
   b.book.clear()
   b.book.save(store)
-  const fresh=new Flight()
+  const fresh=new Flight(undefined,'transport')
   fresh.book.load(store)
   assert.equal(fresh.book.entries.size,0)
   assert.equal(fresh.book.frequency,1420)

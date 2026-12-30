@@ -1,3 +1,5 @@
+import {iceWarning} from './ring-space.js'
+import {ringState,fieldCapacity,inGap} from './cruise.js'
 import {holeOrbit,beta,phaseLabel} from './blackhole.js'
 import {instrument,sight} from './instruments.js'
 import {experiments,required} from './research.js'
@@ -11,7 +13,7 @@ const label=(id,txt)=>{
   if(el.textContent!==txt)el.textContent=txt
 }
 const signed=v=>(Math.abs(v)<.005?'0.00':(v>0?'+':'')+v.toFixed(2))
-const names={port:'天枢',axis:'测点',relay:'R-17',wreck:'远星 04'}
+const names={ring:'卡西尼缝',port:'天枢',axis:'测点',relay:'R-17',wreck:'远星 04'}
 const deg=180/Math.PI
 const coarse=matchMedia('(pointer:coarse)').matches
 function direction(v){
@@ -212,45 +214,90 @@ export function setupHud(f,world){
     const aiming=view.first||keys.has('Space')
     const showAxes=detailed||near||(view.first&&f.speed>.005)
     by('axes').hidden=!showAxes
+    const ringAim=mark==='ring'
+    const beside=f.besideIce,relative=velocity.length()
+    const swift=relative>=1000||f.cruise&&!beside
+    label('velocityRef',beside?'相对环冰':'相对速度')
+    by('helm').hidden=!f.keel
+    if(f.keel){
+      label('powerLimit',f.helm.gain*100+'%')
+      label('damping',f.helm.damped?'阻尼':'自由')
+      by('damping').setAttribute('aria-pressed',String(f.helm.damped))
+    }
+    label('rotation',f.keel?'ω '+[f.spin.x,-f.spin.y,f.spin.z].map(w=>signed(w*deg)).join(' ')+' °/s　'+f.helm.acceleration.toFixed(2)+' m/s²':'')
+    const km=f.distance>=10000
+    const speedUnit=swift?'km/s':'m/s'
+    const speed=v=>signed(v/(swift?1000:1))
+    label('hullId',f.callsign)
+    by('shipSwap').disabled=!f.inHangar
+    by('drive').hidden=!f.fast||f.deep
+    by('drive').setAttribute('aria-pressed',String(f.cruise))
+    label('drive',f.cruise?'场驱 ON':'场驱')
     label('clockValue',duration(f.time))
     label('headingAngle','HDG '+heading(Math.round(-f.yaw*deg))+'°')
     label('pitchAngle','PIT '+angle(f.pitch))
     label('rollAngle','ROL '+angle(f.roll))
-    label('operation',keys.has('KeyZ')?'微调 15%':keys.has('ShiftLeft')||keys.has('ShiftRight')?'加力':f.power>.01?'点火':f.speed>.01?'滑行':'待命')
-    label('orbitName',f.world.name+'轨道')
+    label('operation',keys.has('KeyZ')?(f.cruise?'微调 1%':'微调 15%'):keys.has('ShiftLeft')||keys.has('ShiftRight')?'加力':f.power>.01?'点火':f.speed>.01?'滑行':'待命')
+    label('orbitName',f.low?'近环港':f.world.name+'轨道')
     label('orbitInfo',f.deep?holeOrbit.toFixed(2)+' Rs':f.altitude.toFixed(1)+' km')
     label('orbitData',f.deep?beta.toFixed(3)+' c　'+phaseLabel(f.orbitTime):f.orbitalSpeed.toFixed(3)+' km/s')
-    const cam=view.limb?(f.deep?'星门观测机位':'地平线机位'):view.first?(view.optics?'长焦光学':'船首光学'):view.follow?'追尾机位':'外部机位'
+    const cam=view.limb?(f.deep?'星门观测机位':ringAim?'环面观测机位':'地平线机位'):view.first?(view.optics?'长焦光学':'船首光学'):view.follow?'追尾机位':'外部机位'
     label('cameraMode',cam)
-    label('deltaV','Δv '+f.deltaV.toFixed(0)+' m/s')
-    by('fuel').classList.toggle('low',f.fuelPercent<15)
+    label('deltaV','Δv '+(f.cruise?(f.deltaV/1000).toFixed(1)+' km/s':f.deltaV.toFixed(0)+' m/s'))
+    label('tank',f.cruise?'场驱余量':'推进剂')
+    by('fuel').classList.toggle('low',f.cruise?f.charge<.15*fieldCapacity:f.fuelPercent<15)
     const t0=f.passageTime
     const opacity=Math.min(1,Math.max(0,-t0/.27,(t0-5.03)/.49))
     for(const id of ['status','telemetry'])by(id).style.opacity=opacity
     if(f.arrival)closeMenu()
     for(const el of markButtons)el.setAttribute('aria-pressed',String(el.dataset.mark===mark))
+    by('ringButton').hidden=f.body!=='saturn'||!f.fast&&!f.low
     by('sites').hidden=!f.deep
     by('probeButton').hidden=f.deep
     by('portButton').hidden=f.body!=='earth'
     label('logCount','调查 '+required.filter(key=>book.has(key)).length+'/'+required.length)
     label('task',book.objective)
-    const dest=worlds[f.destination].name
+    const dest=f.lowLink?'土星近环港':worlds[f.destination].name
     label('course',f.world.name+' › '+dest)
     label('gateDestination',dest)
     label('probeLabel',f.world.satellite||'')
-    label('reference',mark==='gate'?'星门 / '+dest:names[mark]||f.world.satellite)
-    label('distance',f.distance.toFixed(f.distance>=100?1:2))
-    label('velocity',f.speed.toFixed(2))
-    label('closure',signed(f.closing))
-    label('fuel',f.fuelPercent.toFixed(1))
-    label('vx',signed(velocity.x));label('vy',signed(velocity.y));label('vz',signed(-velocity.z))
+    label('reference',beside?'距环面':mark==='gate'?'星门 / '+dest:names[mark]||f.world.satellite)
+    label('rangeUnit',km?'km':'m');label('speedUnit',speedUnit);label('closeUnit',speedUnit)
+    label('distance',km?(f.distance/1000).toFixed(1):f.distance.toFixed(f.distance>=100?1:2))
+    label('velocity',(relative/(swift?1000:1)).toFixed(2))
+    label('closure',speed(f.closing))
+    label('fuel',(f.cruise?f.charge*100/fieldCapacity:f.fuelPercent).toFixed(1))
+    label('vx',speed(velocity.x));label('vy',speed(velocity.y));label('vz',speed(-velocity.z))
     by('braking').hidden=f.stopDistance<((detailed||near) ? .05 : 1)
-    label('braking','反推 ≈ '+f.stopDistance.toFixed(1)+' m')
+    const stop=f.stopDistance
+    label('braking',-velocity.z>f.deltaV?'余量不足以制动':'反推 ≈ '+(stop>10000?(stop/1000).toFixed(1)+' km':stop.toFixed(1)+' m'))
     label('touchLens',world.view.optics?'广角':'长焦')
+    by('actionKey').hidden=ringAim
+    by('ringView').hidden=!ringAim
+    label('ringView',view.limb?'返回外部机位':'环面机位')
     label('actionKey',mark==='port'?'按住锁紧':'按住采样')
     const progress=Math.min(100,Math.floor(f.link*100))
     let title='',state='',info='',warn=predictedHazard(f)
-    if(mark==='gate'){
+    if(ringAim){
+      const ring=ringState(f),time=Math.max(0,f.time-f.exited)
+      const pass=f.ringPass
+      title='环面'
+      state='出门 '+time.toFixed(1)+' s　环高 '+signed(ring.height/1000)+' km'
+      if(beside){
+        state='环高 '+signed(ring.height)+' m　垂速 '+signed(ring.vertical)+' m/s'
+        info=f.cruise?'近距操作请切回常规推进':!f.started?(coarse?'点下降靠近冰群，点上升制动':'Q 下降　E 制动　V 切换机位'):
+          pass?'穿越'+pass.name+'　'+pass.elapsed.toFixed(1)+' s':'轨道半径 '+Math.round(ring.radius/1000)+' km'
+      }else if(pass){
+        state='已穿越'+pass.name+'　'+pass.elapsed.toFixed(1)+' s'+(pass.name!=='卡西尼缝'?'':pass.elapsed<=120?'　达标':'　超时')
+        info='半径 '+Math.round(pass.radius/1000)+' km　·　'+(pass.iceSpeed/1000).toFixed(1)+' km/s 相对环冰'
+      }else if(!f.started){
+        state=f.callsign+' 试飞　·　120 s'
+        info=coarse?'按住推进加速，松手滑行':'W 加速　S 反推　V 切换视角'
+      }else if(ring.intercept!==null&&ring.eta<600){
+        info='滑行 '+ring.eta.toFixed(1)+' s　切入半径 '+Math.round(ring.intercept/1000)+' km'
+        if(!inGap(ring.intercept))warn='偏离环缝　调整航迹'
+      }else info=f.cruise?'瞄准卡西尼缝':coarse?'点击场驱切换推进':'X 切换场推进'
+    }else if(mark==='gate'){
       const hit=f.intercept
       if(hit)state='门心偏距 '+hit.radius.toFixed(0)+' / '+Math.floor(f.aperture-11)+' m'
       if(hit&&!hit.clear&&hit.t<12)warn='航迹偏离门心　修正侧漂'
@@ -277,18 +324,23 @@ export function setupHud(f,world){
         if(g&&!a.voice&&keys.has('Space')&&!s.sample)state='等待下次发射　保持按下'
       }else if(!warn&&(keys.has('Space')||axis||f.distance<=a.max+10))warn=a.issue
     }
-    const working=near||detailed||aiming
+    const working=ringAim||near||detailed||aiming
     if(mark!=='gate'&&!working){state='';info=''}
     const bearing=direction(dir)
     label('scienceName',(title?title+'　':'')+bearing)
-    by('scienceName').hidden=!working
+    by('scienceName').hidden=!working||(ringAim&&!detailed&&!view.first)
     by('measurement').hidden=!state
     label('measurement',state)
     by('signal').hidden=!info||(info==='已归档'&&f.orbitTime<f.messageUntil)
     label('signal',info)
+    if(f.body==='saturn'&&!f.arrival){
+      const impact=iceWarning(f)
+      if(impact!==null)warn='环冰　预计碰撞 '+impact.toFixed(1)+' s'
+    }
+    if(f.cruise&&f.charge<=0)warn='场驱余量耗尽　切换常规推进'
     if(!warn&&f.fuelPercent<15)warn='推进剂不足　返回天枢补给'
     by('alert').hidden=!warn;label('alert',warn)
-    by('event').hidden=f.arrival>0||f.orbitTime>=f.messageUntil
+    by('event').hidden=f.arrival>0||f.orbitTime>=f.messageUntil||(ringAim&&!!f.ringPass&&f.message.startsWith('穿越'))
     label('event',coarse?f.message.replace('J 查看','查看日志'):f.message)
   }
   return {update,toggleDetails,closeMenu}

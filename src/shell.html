@@ -9,12 +9,13 @@
 </head>
 <body>
 
-<canvas id="world" aria-label="远星七号手动飞行"></canvas>
+<canvas id="world" aria-label="远星手动轨道飞行"></canvas>
 <div id="shade"></div>
 <div id="hud">
   <canvas id="guidance" aria-label="船首十字线、目标及速度矢量"></canvas>
   <header id="status">
-    <div id="ident"><b>YX-07</b><span id="orbitName"></span></div>
+    <div id="ident"><button id="shipSwap" title="天枢机库 (B)"><b id="hullId">YX-08</b></button><span id="orbitName"></span><button id="drive" title="切换常规推进与场推进 (X)" aria-pressed="false">场驱</button>
+      <span id="helm"><button id="damping" title="角速度阻尼 (Y)">阻尼</button><button id="powerLimit" title="推力限制（[ 降档，] 升档，点击循环）">100%</button></span></div>
     <nav id="commands" aria-label="飞行功能">
       <button id="chartButton" title="星门航线 (N)">航线</button>
       <button id="journalButton" title="调查日志与接收机 (J)">日志</button>
@@ -26,7 +27,7 @@
     <div id="referenceFrame" class="extra">
       <div><span>MET</span> <b id="clockValue"></b><span id="operation"></span></div>
       <div><span id="orbitInfo"></span><span id="orbitData"></span></div>
-      <div id="cameraMode"></div>
+      <div id="cameraMode"></div><div id="rotation"></div>
     </div>
     <div id="objective" class="extra"><span id="course"></span><span id="logCount"></span><div id="task"></div></div>
   </header>
@@ -42,10 +43,11 @@
     <div id="rangeGroup" class="readouts">
       <div id="range">
         <button id="targetButton" aria-controls="targetMenu" aria-expanded="false" title="选择本地目标"><span id="reference"></span></button>
-        <b id="distance"></b><small>m</small>
+        <b id="distance"></b><small id="rangeUnit">m</small>
         <nav id="targetMenu" hidden aria-label="选择本地目标">
           <button id="gateButton" data-mark="gate"><i>G</i>星门<span id="gateDestination"></span></button>
           <button id="probeButton" data-mark="probe"><i>T</i><span id="probeLabel"></span></button>
+          <button id="ringButton" data-mark="ring" hidden><i>4</i>卡西尼缝</button>
           <button id="portButton" data-mark="port"><i>F</i>天枢</button>
           <div id="sites" hidden>
             <button data-mark="relay"><i>1</i>中继台</button>
@@ -54,7 +56,7 @@
           </div>
         </nav>
       </div>
-      <div><span>接近速率</span><b id="closure"></b><small>m/s</small></div>
+      <div><span>接近速率</span><b id="closure"></b><small id="closeUnit">m/s</small></div>
     </div>
     <div id="drift">
       <aside id="alignment" hidden><canvas id="scope" width="208" height="208"></canvas><span id="scopeText"></span></aside>
@@ -66,8 +68,8 @@
       <div id="reserve"><span id="braking" hidden></span><span id="deltaV" class="extra"></span></div>
     </div>
     <div id="motionGroup" class="readouts">
-      <div><span>相对速度</span><b id="velocity"></b><small>m/s</small></div>
-      <div><span>推进剂</span><b id="fuel"></b><small>%</small></div>
+      <div><span id="velocityRef">相对速度</span><b id="velocity"></b><small id="speedUnit">m/s</small></div>
+      <div><span id="tank">推进剂</span><b id="fuel"></b><small>%</small></div>
     </div>
   </section>
   <div id="event" role="status" hidden></div>
@@ -88,6 +90,7 @@
       <button data-key="KeyW">推进</button><button data-key="KeyS">反推</button>
       <button data-key="KeyZ">微调</button><button data-key="ShiftLeft">加力</button>
       <button data-key="Space" id="actionKey">按住采样</button>
+      <button id="ringView" hidden>环面机位</button>
     </div>
   </div>
 </div>
@@ -162,6 +165,8 @@
         <div id="navError" role="status" hidden></div>
         <div id="navActions">
           <span id="navHint"></span>
+          <button id="portMode" hidden title="切换土星星门 (U)"></button>
+          <button id="ringTrial" hidden>试飞 <i>K</i></button>
           <button id="chartPrediction" hidden>轨道推演 <i>O</i></button>
           <button id="depart"></button>
         </div>
@@ -169,6 +174,14 @@
     </div>
   </section>
 </div>
+<section id="hangar" role="dialog" aria-modal="true" aria-label="天枢机库" hidden>
+  <div id="fleetPanel">
+    <div class="bayCode">TIANSHU　 /　 BAY 03</div>
+    <h1>天枢机库</h1>
+    <div id="fleet"></div>
+    <footer><button id="leaveHangar">取消</button><button id="board">确认换乘</button></footer>
+  </div>
+</section>
 <div id="veil" hidden>
   <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
     <button id="closeBtn" aria-label="关闭">×</button>
@@ -179,6 +192,10 @@
     <div id="guide">
       <div><span>调查日志与调谐</span><kbd>J</kbd></div>
       <div><span>航线 / 设定目的地</span><span><kbd>N</kbd><kbd>1–9</kbd><kbd>G</kbd></span></div>
+      <div><span>天枢机库 / 切换场推进</span><span><kbd>B</kbd><kbd>X</kbd></span></div>
+      <div><span>角速度阻尼 / 推力减档、加档</span><span><kbd>Y</kbd><kbd>[</kbd><kbd>]</kbd></span></div>
+      <div><span>土星近环港试飞</span><kbd>N 6 U K</kbd></div>
+      <div><span>高速穿环 / 标记卡西尼缝</span><span><kbd>N 6 K</kbd><kbd>4</kbd></span></div>
       <div><span>标记星门 / 卫星 / 天枢</span><span><kbd>G</kbd><kbd>T</kbd><kbd>F</kbd></span></div>
       <div><span>中继台 / 轴线 / 04</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
       <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
@@ -186,7 +203,7 @@
       <div><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
       <div><span>转向</span><span>方向键 / 右键拖动</span></div>
       <div><span>滚转</span><span><kbd>,</kbd><kbd>.</kbd></span></div>
-      <div><span>微调 15% / 加力</span><span><kbd>Z</kbd><kbd>Shift</kbd></span></div>
+      <div><span>微调 / 加力</span><span><kbd>Z</kbd><kbd>Shift</kbd></span></div>
       <div><span>按住采样 / 锁紧</span><kbd>Space</kbd></div>
       <div><span>船首 / 长焦</span><span><kbd>C</kbd><kbd>L</kbd></span></div>
       <div><span>环绕 / 缩放 / 复位</span><span>左键拖动 / 滚轮 / 双击</span></div>
@@ -201,6 +218,8 @@
       <button id="resume" class="primary">继续飞行</button>
       <button id="archiveBtn">调查日志</button>
       <button id="routes">星门航线</button>
+      <button id="chooseCraft" hidden>天枢机库</button>
+      <button id="retryRing" hidden>重飞环隙</button>
       <button id="again">重新出航</button><button id="refuel" hidden>补给并离站</button>
       <button id="instructions">操作指南</button>
       <button id="sound">关闭音效</button>

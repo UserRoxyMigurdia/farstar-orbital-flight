@@ -58,7 +58,7 @@ test('local free flight has tidal drift, a stable radial mode and conserved Jaco
   near(n,properRate**2,1e-17)
   near(4*localRate**2-s,(1-3/holeOrbit)*properRate**2,1e-17)
   assert.ok(4*localRate**2>s)
-  const f=new Flight()
+  const f=new Flight(undefined,'transport')
   f.body='hole';f.mark='gate';f.started=true
   f.p.set(332,48,-653);f.v.set(.31,.22,.19)
   const integral=()=>f.v.lengthSq()-s*f.p.dot(radial)**2+n*f.p.dot(pole)**2
@@ -71,7 +71,7 @@ test('local free flight has tidal drift, a stable radial mode and conserved Jaco
   assert.equal(f.fuel,fuel)
 })
 test('remaining delta-v is calculated from propellant and decreases with a burn',()=>{
-  const f=new Flight()
+  const f=new Flight(undefined,'transport')
   const start=f.deltaV
   near(start,4340*Math.log(13000/10600))
   f.started=true

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {run,mobile} from './browser.mjs'
-import {travel} from './inputs.mjs'
+import {approach} from './keel-inputs.mjs'
 import {period} from '../src/blackhole.js'
 
 await run(async({p,key,click,ticks,play,shot,val,region,chart,connect})=>{
@@ -74,7 +74,7 @@ await run(async({p,key,click,ticks,play,shot,val,region,chart,connect})=>{
   await ticks(0)
   assert.deepEqual(await state(),moving)
   await key('r')
-  await play(travel['earth-hole'])
+  await play(approach)
   assert.equal(await region(),'hole')
   await shot('arrival')
   const fuel=await val('fuel'),clock=await val('clockValue')

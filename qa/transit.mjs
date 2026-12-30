@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {run} from './browser.mjs'
+import {runLegacy as run} from './browser.mjs'
 import {travel} from './inputs.mjs'
 await run(async({p,mark,ticks,play,shot,region,val,key})=>{
   await p.mouse.click(396,230)

@@ -291,7 +291,8 @@ export async function makeSky(scene,renderer,stationTexture){
     u.aperture.value=flight.field
     mask.position.copy(flight.gate).sub(flight.p)
     mask.visible=flight.field<.74&&flight.arrival===0
-    mask.quaternion.setFromUnitVectors(forward,flight.normal)
+    if(flight.low)mask.quaternion.copy(flight.port.q)
+    else mask.quaternion.setFromUnitVectors(forward,flight.normal)
     u.gatePos.value.copy(mask.position).sub(camera.position)
     u.gateNormal.value.copy(flight.normal)
     u.gateRight.value.crossVectors(V(0,1,0),flight.normal).normalize()

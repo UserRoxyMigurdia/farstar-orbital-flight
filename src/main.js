@@ -1,3 +1,4 @@
+import {fleet} from './harbor.js'
 import {prediction} from './forecast.js'
 import {echoDelay} from './survey.js'
 import {Flight,stepSize} from './flight.js'
@@ -15,6 +16,8 @@ const inputGuide=coarse?'用左侧十字键平移，点中心切换转向。船�
   '按 C 看船首，方向键或右键拖动让目标框对准十字中心。轻按 W 加速，松手滑行。带短线的圆圈指示航迹。提前用 S 反推，按住 Z 微调。'
 const manual='点击左下目标名切换标记。'+(coarse?'向前速度为正时反推，向右或向上为正时用左移或下降抵消。':'F2 展开遥测，三轴速度以船身为准。前向、向右、向上为正时分别用 S、A、Q 抵消。')+'反推距离只估算正前方分量。'
 const outcomes={
+  iceImpact:['与环冰相撞','冰块沿各自轨道运行。先降低相对速度，再用侧推绕过前方冰块，留出舰身和散热板的空间。'],
+  surfaceImpact:['撞入行星','高速飞行时按 F2 检查高度，提前反推。'],
   impact:['撞击天枢','从对接口正面进入，保留 12–30 米距离。逐轴消除漂移，稳定后按住锁紧。'],
   gateImpact:['撞击星门','用平移修正航迹，检查门面预计偏距。船首朝向与飞行方向可能不同。'],
   contactImpact:['撞击设备','预留翼板和长杆的空间。先在目标外侧减速，绕开结构再靠近。'],
@@ -23,8 +26,8 @@ const outcomes={
 }
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b))
 const axes=new Set(['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','Comma','Period','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])
-const command=new Set([...axes,'Space','KeyM','KeyI','KeyF','KeyG','KeyC','KeyH','KeyR','KeyZ','KeyN','KeyT','KeyV','KeyL','KeyO','KeyJ','F2','ShiftLeft','ShiftRight','Escape','KeyP','Digit1','Digit2','Digit3'])
-const marks={KeyG:'gate',KeyT:'probe',KeyF:'port',Digit1:'relay',Digit2:'axis',Digit3:'wreck',1:'relay',2:'axis',3:'wreck'}
+const command=new Set([...axes,'Space','KeyM','KeyI','KeyF','KeyG','KeyC','KeyH','KeyR','KeyZ','KeyN','KeyT','KeyV','KeyL','KeyO','KeyJ','F2','ShiftLeft','ShiftRight','Escape','KeyP','Digit1','Digit2','Digit3','Digit4','KeyB','KeyX','KeyY','BracketLeft','BracketRight'])
+const marks={Digit4:'ring',KeyG:'gate',KeyT:'probe',KeyF:'port',Digit1:'relay',Digit2:'axis',Digit3:'wreck',1:'relay',2:'axis',3:'wreck'}
 
 async function start(){
   const canvas=by('world')
@@ -53,7 +56,7 @@ async function start(){
     freeze('forecast')
     forecast.open()
   }
-  const nav=navigation(flight,world,{predict,resume,mark,pause:()=>freeze('chart')})
+  const nav=navigation(flight,world,{predict,resume,mark,trial,pause:()=>freeze('chart')})
   const archive=journal(flight,{restart,pause:()=>freeze('book'),close:()=>flight.result?show('result'):resume()})
   const inputs=flightInputs({
     canvas,world,keys,press,mark,unlock:()=>audio.unlock(),paused:()=>paused,
@@ -68,6 +71,7 @@ async function start(){
     hud.closeMenu()
     inputs.clear()
     paused=true;overlay=type;audio.update(0,true)
+    by('hangar').hidden=true
     by('prediction').hidden=true
     if(type!=='chart'&&type!=='book'&&type!=='forecast')document.body.classList.remove('hide')
     by('veil').hidden=by('journal').hidden=by('navigator').hidden=true
@@ -89,14 +93,21 @@ async function start(){
     by('sound').hidden=by('again').hidden=end
     by('refuel').hidden=!end||!docked
     by('resume').textContent=end?'重新出航':'返回飞船'
-    by('eyebrow').textContent=end?'YX–07   /   航程报告':flight.arrival?'远星 07   /   跃迁中':'远星 07   /   '+flight.world.name+'轨道'
+    by('chooseCraft').hidden=!flight.inHangar||help
+    by('retryRing').hidden=!flight.trial||help
+    by('eyebrow').textContent=flight.callsign+'   /   '+(end?'航程报告':flight.arrival?'跃迁中':flight.world.name+'轨道')
     by('panelTitle').textContent=help?'手动飞行':end?docked?headline:outcomes[flight.result][0]:'飞行已暂停'
     by('brief').textContent=end?(docked?debrief+'可补给并离站，继续本次航程。':outcomes[flight.result][1]):help?inputGuide+manual:
       flight.arrival?'穿越星门中。出口保持入门时的相对速度。':book.objective+' '+manual
+    if(end&&flight.result==='away'&&flight.extended)by('brief').textContent='飞离场推进作业区，已超过星门参考点 35 万公里。'
+    if(!end&&!help&&flight.trial)by('brief').textContent='W 加速，S 反推，松手滑行。对准卡西尼缝，切入半径保持在 117,630–122,000 km。R 重飞，重新出航返回地球。'
+    if(!end&&!help&&flight.trial&&flight.low)by('brief').textContent='相对冰群沿轨滑行。用 Q 下降、E 抵消沉降，留意环高与相对速度，绕开冰块。'
+    if(help&&flight.keel)by('brief').textContent+=' Y 切换角速度阻尼。关闭后用反向操舵止转。方括号逐档调推力，触屏点百分比切换。'
+    if(help&&flight.fast)by('brief').textContent+=' 场驱用于远距离冲刺。土星按 4 标记卡西尼缝，穿环前预留反推距离。'
     by('archiveBtn').hidden=!!flight.arrival
     by('routes').hidden=end||!!flight.arrival
     if(!help){
-      const stats=[['飞行时间',duration(flight.time)],['相对速度',flight.speed.toFixed(2)+' m/s'],['剩余推进剂',flight.fuelPercent.toFixed(1)+'%']]
+      const stats=[['飞行时间',duration(flight.time)],['相对速度',flight.relative.length().toFixed(2)+' m/s'],['剩余推进剂',flight.fuelPercent.toFixed(1)+'%']]
       for(const [title,value] of stats){
         const desc=document.createElement('div')
         desc.textContent=title
@@ -110,7 +121,7 @@ async function start(){
   }
   function resume(){
     if(flight.result){restart();return}
-    by('prediction').hidden=by('veil').hidden=by('navigator').hidden=by('journal').hidden=true
+    by('hangar').hidden=by('prediction').hidden=by('veil').hidden=by('navigator').hidden=by('journal').hidden=true
     paused=false;overlay='';last=performance.now();dirty=true
     document.activeElement?.blur()
   }
@@ -120,6 +131,69 @@ async function start(){
     flight.reset()
     cam=0;world.reset();sceneTime=0;debt=0
     resume()
+  }
+  function trial(low=flight.low){
+    inputs.clear()
+    flight.startTrial(low)
+    sceneTime=0;debt=0
+    setCamera(0)
+    view.limb=true
+    resume()
+  }
+  const inspection={hull:'keel',yaw:1.07}
+  let previousPanel=''
+  function previewHull(id){
+    inspection.hull=id
+    for(const child of by('fleet').children)child.setAttribute('aria-pressed',String(child.dataset.hull===id))
+    by('board').textContent=id===flight.hull?'保留当前舰':'换乘'+fleet[id].name
+  }
+  for(const [id,craft] of Object.entries(fleet)){
+    const button=document.createElement('button')
+    button.dataset.hull=id
+    for(const [tag,text] of [['b',craft.name],['span',craft.id],['small',craft.role]]){
+      const label=document.createElement(tag)
+      label.textContent=text
+      button.append(label)
+    }
+    button.onclick=()=>previewHull(id)
+    by('fleet').append(button)
+  }
+  function hangar(){
+    if(!flight.inHangar){
+      if(!paused)flight.notify('换舰需回天枢对接')
+      return
+    }
+    previousPanel=overlay
+    freeze('bay')
+    inspection.yaw=1.05
+    previewHull(flight.hull)
+    by('hangar').hidden=false
+    by('board').focus({preventScroll:true})
+  }
+  function leaveBay(confirm){
+    by('hangar').hidden=true
+    if(confirm&&flight.hull!==inspection.hull&&flight.selectHull(inspection.hull)){
+      setCamera(0)
+      flight.notify(fleet[flight.hull].name+'　·　'+flight.callsign)
+    }
+    dirty=true
+    if(flight.result)show('result')
+    else if(!confirm&&previousPanel==='pause')show('pause')
+    else resume()
+  }
+  function damping(){
+    if(!flight.keel||paused||flight.arrival)return
+    flight.notify(flight.helm.toggle()?'角速度阻尼开启':'自由旋转　反向施力止转')
+  }
+  function throttle(delta){
+    if(!flight.keel||paused||flight.arrival)return
+    flight.helm.step(delta)
+    flight.notify('推力限制　'+flight.helm.gain*100+'%')
+  }
+  function drive(){
+    if(paused||flight.arrival)return
+    if(keys.size){flight.notify('松开操纵键后切换推进');return}
+    if(flight.toggleDrive())audio.click(560)
   }
   function pause(){if(flight.result)return;paused?resume():show('pause')}
   function mark(id){
@@ -154,6 +228,20 @@ async function start(){
   const bind=(id,fn)=>by(id).addEventListener('click',()=>{
     audio.unlock();fn();audio.click();by(id).blur()
   })
+  bind('drive',drive)
+  bind('shipSwap',hangar)
+  bind('chooseCraft',hangar)
+  bind('leaveHangar',()=>leaveBay(false))
+  bind('board',()=>leaveBay(true))
+  bind('damping',damping)
+  bind('powerLimit',()=>{
+    if(flight.helm.index===0){
+      while(flight.helm.gain<1)flight.helm.step(1)
+      flight.notify('推力限制　100%')
+    }else throttle(-1)
+  })
+  bind('ringView',horizon)
+  bind('retryRing',trial)
   bind('forecastButton',predict)
   bind('telemetryButton',hud.toggleDetails)
   bind('hold',pause)
@@ -180,6 +268,14 @@ async function start(){
   }
   window.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.metaKey||e.altKey||e.code==='Tab')return
+    if(overlay==='bay'){
+      if(e.code==='Tab'||e.code==='Enter'||e.code==='Space')return
+      e.preventDefault()
+      if(e.code==='Escape'||e.code==='KeyB')leaveBay(false)
+      const id=Object.keys(fleet)[Number(e.key)-1]
+      if(id)previewHull(id)
+      return
+    }
     if(overlay==='forecast'){
       if((e.code==='Enter'||e.code==='Space')&&document.activeElement?.tagName==='BUTTON')return
       e.preventDefault()
@@ -200,13 +296,17 @@ async function start(){
     if(e.repeat)return
     audio.unlock()
     if(e.code==='KeyM'){switchAudio();return}
-    if(e.code==='KeyR'){restart();return}
+    if(e.code==='KeyR'){flight.trial?trial():restart();return}
     if(e.code==='KeyN'){nav.open();return}
     if(e.code==='KeyJ'){archive.open();return}
     if(e.code==='Escape'&&hud.closeMenu())return
     if(e.code==='Escape'||e.code==='KeyP'){pause();return}
     if(e.code==='KeyI'&&!flight.result){overlay==='help'?resume():show('help');return}
+    if(e.code==='KeyB'&&(!paused||overlay==='pause'||flight.result==='docked')){hangar();return}
     if(paused||flight.arrival)return
+    if(e.code==='KeyY'){damping();return}
+    if(e.code==='BracketLeft'||e.code==='BracketRight'){throttle(e.code==='BracketLeft'?-1:1);return}
+    if(e.code==='KeyX'){drive();return}
     if(e.code==='KeyO'){predict();return}
     if(marks[e.code]){mark(marks[e.code]);return}
     if(e.code==='KeyC'){camera();return}
@@ -247,7 +347,8 @@ async function start(){
       if(book.entries.size>records&&flight.mark!=='axis')audio.click(1180,.22)
       const region=flight.arrival>0?'passage':flight.body
       if(document.body.dataset.region!==region)document.body.dataset.region=region
-      audio.update(flight.power,document.hidden||paused,flight.passageTime)
+      audio.update(flight.power,document.hidden||paused,flight.passageTime,
+        flight.keel?flight.helm.torque.length():0,flight.keel&&flight.cruise)
       if(flight.result){
         audio.click(flight.result==='docked'?1200:145,.41)
         show('result');dirty=true
@@ -263,6 +364,9 @@ async function start(){
     if(overlay==='forecast'){
       forecast.draw(elapsed,dirty)
       dirty=false
+    }else if(overlay==='bay'){
+      inspection.yaw+=elapsed*.115
+      world.draw(sceneTime,null,inspection)
     }else if(!paused||dirty){
       hud.update(world.draw(sceneTime),keys)
       dirty=false

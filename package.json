@@ -1,12 +1,14 @@
 {
   "name": "orbital-rendezvous",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "远星 · 回声盲区 · 手动轨道飞行与深空调查",
   "scripts": {
-    "test": "node --test qa/physics.test.js qa/system.test.js qa/orbit.test.js",
+    "test": "node --test qa/physics.test.js qa/system.test.js qa/orbit.test.js qa/cruise.test.js qa/helm.test.js qa/ring-space.test.js",
     "build": "node build.mjs",
     "test:browser": "node qa/flight.mjs",
     "test:sound": "node qa/sound.mjs",
+    "test:bay": "node qa/bay.mjs",
+    "test:cruise": "node qa/cruise.mjs",
     "test:orbit": "node qa/orbit.mjs",
     "test:survey": "node qa/survey.mjs",
     "test:solar": "node qa/solar.mjs",

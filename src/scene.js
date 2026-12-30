@@ -1,3 +1,7 @@
+import {polarAxis} from './cruise.js'
+import {kestrel} from './kestrel.js'
+import {makeRingMesh} from './ring-mesh.js'
+import {starship} from './starship.js'
 import * as T from 'three'
 import { makeStation,makeGate } from './hardware.js'
 import { spacecraft } from './transport.js'
@@ -111,7 +115,7 @@ export async function createWorld(canvas,flight){
   scene.environmentIntensity=.79
   const sun=new T.DirectionalLight(0xffe5c4,8.46)
   sun.castShadow=true
-  Object.assign(sun.shadow.camera,{left:-11,right:11,bottom:-11,top:11,near:.5,far:75})
+  Object.assign(sun.shadow.camera,{left:-13,right:13,bottom:-13,top:13,near:.5,far:75})
   sun.shadow.mapSize.set(2048,2048)
   sun.shadow.normalBias=.016
   sun.shadow.bias=-.00019
@@ -122,9 +126,13 @@ export async function createWorld(canvas,flight){
   // hull, with inverse-square falloff and no contribution to remote objects.
   const lamp=new T.PointLight(0xdceaff,0,65)
   scene.add(sun,sun.target,bounce,reflected,lamp)
-  const craft=spacecraft(),station=makeStation(),gate=makeGate()
+  const craft=new T.Group(),transport=spacecraft(),falcon=starship()
+  const longship=kestrel()
+  const renderIce=makeRingMesh(scene,compact)
+  const station=makeStation(),gate=makeGate()
+  craft.add(transport,falcon,longship)
   const dressGate=gateFittings(gate)
-  const beacon=makeRelay(),lost=makeDerelict(craft)
+  const beacon=makeRelay(),lost=makeDerelict(transport)
   const renderBeacon=installation(beacon,16,1024,0,true)
   const renderLost=installation(lost,16,1024,0,true)
   const portalCamera=new T.PerspectiveCamera(2*Math.atan(.68)*180/Math.PI,1,.5,18000)
@@ -151,7 +159,7 @@ export async function createWorld(canvas,flight){
   }
   const preview=Object.assign(new Flight(),{body:'hole',destination:'earth',preview:true,p:V()})
   const previewView={yaw:0,pitch:0,zoom:1,limb:true}
-  const liveView={follow:false,yaw:.312,pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false}
+  const liveView={follow:false,yaw:flight.keel?.475:.312,pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false}
   let framing=0,prior=0,limbProgress=0
   const pick=new T.Raycaster()
   const plane=new T.Plane()
@@ -197,6 +205,21 @@ export async function createWorld(canvas,flight){
     nadir.copy(w.radial).add(f.p).negate()
     const angle=Math.asin(w.eq*1000/nadir.length())
     nadir.normalize()
+    if(f.mark==='ring'){
+      // Keep Saturn to one side and the actual ring horizon in frame.
+      // Changes only the exterior observation camera, never the vessel.
+      const n=polarAxis(w,f.orbitTime)
+      const latitude=-Math.asin(nadir.dot(n))
+      const crossing=1-smoothstep(latitude,-.013,.23)
+      const azimuth=f.low&&!f.trial?.64+.105*Math.tanh(latitude*2.3e6):-.45-.13*Math.sin(Math.PI*crossing)
+      toward.copy(nadir).projectOnPlane(n).normalize().applyAxisAngle(n,azimuth)
+      const pitch=f.low?.034+.205*Math.tanh(latitude*1.46e6):.12+.85*latitude
+      toward.addScaledVector(n,-pitch).normalize()
+      zenith.copy(n).projectOnPlane(toward).normalize().applyAxisAngle(toward,-.17+.35*crossing)
+      horizonMatrix.lookAt(origin,toward,zenith)
+      horizonQ.setFromRotationMatrix(horizonMatrix)
+      return
+    }
     const azimuth=[-.09,.19,.13,-.19,-.211,.045,-.19,.23][w.index-1]
     toward.set(-.304,-.188,-.934).normalize().projectOnPlane(nadir).normalize()
       .applyAxisAngle(nadir,azimuth+.139*Math.sin(time*.033))
@@ -227,14 +250,17 @@ export async function createWorld(canvas,flight){
     }
     out.reflection=w.up
     out.position.copy(sunDirection(w,seconds))
-    const limb=-Math.sqrt(1-(w.eq*1000/w.distance)**2)
-    const day=smoothstep(w.up.dot(out.position),limb-.009,limb+.009)
+    // A long transfer can put the hull in shadow despite a sunlit gate.
+    const position=w===flight.world?w.radial.clone().add(flight.p):w.radial.clone()
+    const limb=-Math.sqrt(Math.max(0,1-(w.eq*1000/position.length())**2))
+    const day=smoothstep(position.normalize().dot(out.position),limb-.009,limb+.009)
     out.intensity=8.46*Math.pow(w.au,-.285)*day
     out.color.setHex(w.id==='earth'?0xffe5c4:0xfff4de)
   }
-  function draw(time,forecast=null){
+  function draw(time,forecast=null,hangar=null){
     const projecting=forecast!==null
-    const f=projecting?preview:flight,view=projecting?previewView:liveView
+    const f=projecting?preview:hangar?Object.assign(Object.create(flight),{hull:hangar.hull}):flight
+    const view=projecting?previewView:hangar?{yaw:hangar.yaw,pitch:-.11,zoom:1}:liveView
     if(projecting)time=f.orbitTime=forecast
     const elapsed=projecting?0:Math.max(0,time-prior)
     if(!projecting)prior=time
@@ -250,7 +276,8 @@ export async function createWorld(canvas,flight){
     const region=lerp(Number(source.id==='hole'),Number(f.deep),smoothstep(t,1.18,4.36))
     station.position.copy(f.p).negate()
     gate.position.copy(f.gate).sub(f.p)
-    gate.quaternion.setFromUnitVectors(V(0,0,1),f.normal)
+    if(f.low)gate.quaternion.copy(f.port.q)
+    else gate.quaternion.setFromUnitVectors(V(0,0,1),f.normal)
     const trailing=f.departure&&t>=0&&t<.68
     const gateWorld=trailing?source:f.world
     dressGate(gateWorld)
@@ -269,33 +296,36 @@ export async function createWorld(canvas,flight){
     const wide=f.deep&&!view.follow&&!view.first&&!gateCam
     const establishing=wide?(f.arrival?smoothstep(t,4.78,5.77):1):0
     if(!projecting)limbProgress=f.deep||view.first?0:T.MathUtils.clamp(limbProgress+elapsed*(view.limb?.49:-1.15),0,1)
+    const watching=f.mark==='ring'
+    if(f.trial&&!f.started)limbProgress=view.limb?1:0
     const limbMix=projecting?0:smoothstep(limbProgress,0,1)
     const giant=f.planetary&&f.world.index>=5
     const vista=f.planetary&&!view.first?smoothstep(t,4.71,5.64)+(t<0?1:0):0
-    const overviewScale=vista*(1.-framing)*(f.world.index>=5?1:.59)
+    const overviewScale=(watching?.18:vista)*(1.-framing)*(f.world.index>=5?1:.59)
     const pitch=view.first?0:lerp(lerp(.153+.038*narrow,.118,region),.088,framing)
-    const bias=view.first?0:lerp(lerp(.059+lerp(.077,.129,region)*narrow,.212,gulf)+overviewScale*.068,.115,limbMix)
+    const bias=view.first?0:(f.keel&&view.yaw&&!view.follow?.115*(1-narrow)*(1-limbMix):0)+lerp(lerp(.059+lerp(.077,.129,region)*narrow,.212,gulf)+overviewScale*.068,watching?.058:.115,limbMix)
     // Keep both destinations in frame on tall displays, without changing the
     // calibrated angular scale of the forward docking camera.
     const overview=!view.first&&view.yaw!==0
     const factor=overview?lerp(Math.max(1,1.112/camera.aspect),1,Math.max(region,vista*.59)):1
     const widen=1+(view.first?0:.316*travel-.043*spring)
     const optics=view.first&&view.optics
-    const standard=lerp(factor*widen*Math.tan(25*Math.PI/180),lerp(.49,giant?.265:.357,narrow),limbMix)
+    const standard=lerp(factor*widen*Math.tan(25*Math.PI/180),watching?Math.max(.591,.53/camera.aspect):lerp(.49,giant?.265:.357,narrow),limbMix)
     const angularScale=Math.max(1,(gateCam?1.18:.94)/camera.aspect)
     const focal=gateCam?.62*angularScale:optics?.146*Math.max(1,.88/camera.aspect):
       lerp(standard,.549*angularScale,establishing)
     const fov=2*Math.atan(focal)*180/Math.PI
     view.focal=innerHeight*.5/focal
     if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
-    const distance=lerp(Math.max(25,32/camera.aspect)/factor*(1+.24*travel+1.33*gulf+.88*overviewScale),
-      Math.max(giant?151:86,66/camera.aspect),limbMix)*view.zoom
+    const distance=lerp(Math.max(f.keel?36:f.fast?24:25,(f.keel?30:f.fast?19:32)/camera.aspect)/factor*(1+.24*travel+1.33*gulf+.88*overviewScale),
+      watching?(f.keel?37:28):Math.max(giant?151:86,66/camera.aspect),limbMix)*view.zoom
     const floatBy=view.first||view.drag?0:.0025
     const offset=lerp(.094*(1-narrow),.047+.095*(1-narrow),region)*(view.first||view.yaw===0?0:1)
     const bank=view.first?0:.131*travel*Math.sin(1.12*t-.26)
     orbit.setFromEuler(new T.Euler(-pitch+(view.first?0:view.pitch)+floatBy*(Math.sin(.38*time)+2*spring),
       (view.first?0:view.yaw-offset)*(1-.84*framing)+floatBy*Math.sin(.29*time)+gulf*.37,bank,'YXZ'))
-    camRotation.setFromEuler(new T.Euler(f.pitch,f.yaw,view.first?f.roll:f.roll*.28,'YXZ')).multiply(orbit)
+    if(f.keel)camRotation.copy(f.q).multiply(orbit)
+    else camRotation.setFromEuler(new T.Euler(f.pitch,f.yaw,view.first?f.roll:f.roll*.28,'YXZ')).multiply(orbit)
     if(limbMix>0){
       horizon(f,time)
       camRotation.slerp(horizonQ,limbMix)
@@ -317,8 +347,14 @@ export async function createWorld(canvas,flight){
       camera.position.set(-.45*az,.044-.315*el-.071*el*el,1).multiplyScalar(depth)
         .applyQuaternion(camRotation).add(gate.position)
     }
-    else if(view.first)camera.position.set(0,0,-6.68).applyQuaternion(f.q)
-    else camera.position.set(0,lerp(Math.sin(bias)*distance,10.1*view.zoom,establishing),
+    else if(hangar){
+      const d=(f.keel?36:f.fast?27:34)*Math.max(1,1.1/camera.aspect)/factor
+      const portrait=innerWidth<700&&innerHeight>innerWidth
+      camera.position.set(portrait?0:d*focal*camera.aspect*.31,portrait?-d*focal*.395:0,d).applyQuaternion(camRotation)
+    }
+    else if(view.first)camera.position.set(0,0,f.keel?-11.35:f.fast?-8.37:-6.68).applyQuaternion(f.q)
+    else camera.position.set(watching?(f.low&&!f.trial?.222:-.222)*narrow*distance*limbMix:
+        (f.fast&&overview&&!view.follow&&!wide&&!f.arrival?.123*distance*narrow*(1.-limbMix):0),lerp(Math.sin(bias)*distance,10.1*view.zoom,establishing),
       lerp(Math.cos(bias)*distance,37*view.zoom,establishing)).applyQuaternion(camRotation)
     sky(camera,f,time)
     const mix=smoothstep(t,.35,4.24)
@@ -338,14 +374,20 @@ export async function createWorld(canvas,flight){
     else reflected.position.copy(lightWorld.up).negate()
     reflected.intensity=((deep?.26:.93*smoothstep(lightWorld.up.dot(sun.position)/36,-.58,.4))+travel*.68)*dim+spring*1.52
     scene.environment=localLight
-    scene.environmentIntensity=(deep?1.35:2.05)*(1-.85*sweepPower)*dim+.072*gulf
+    scene.environmentIntensity=(deep?1.35:2.05)*(f.fast?1.23:1)*(1-.85*sweepPower)*dim+.072*gulf
     lamp.position.set(8,5,-5).applyQuaternion(camRotation).add(camera.position)
-    lamp.intensity=gateCam||view.first?0:555*(1-limbMix)*dim
-    bounce.intensity=(deep?.18:.34+.028*sun.intensity)*dim
+    lamp.intensity=gateCam||view.first?0:(f.keel?1840:f.fast?875:555)*(watching?1:1-limbMix)*dim
+    bounce.intensity=(deep?.18:.34+.028*sun.intensity)*(f.fast?1.46:1)*dim
     bounce.groundColor.setHex(deep?0xb05225:0x77adff)
     sweep.position.set(-4.8+2.8*t,4.4,(t-.018)*36)
     sweep.intensity=335*sweepPower
-    craft.animate(time,f.burn,f.spin)
+    transport.visible=!f.fast
+    longship.visible=f.keel
+    falcon.visible=f.hull==='falcon'
+    if(!projecting){
+      const ship=f.keel?longship:f.fast?falcon:transport
+      ship.animate(time,f.burn,f.keel?f.helm.torque:f.spin,f.cruise)
+    }
     const remoteView=destination.id!=='hole'&&(f.arrival>0||
       gate.position.clone().sub(camera.position).dot(camera.getWorldDirection(V()))>-f.aperture)
     if(f.body==='earth'||destination.id==='earth')station.animate(f.orbitTime)
@@ -361,17 +403,19 @@ export async function createWorld(canvas,flight){
       if(home){
         station.position.copy(eye).negate()
         renderStation(renderer,portalCamera,probeSun,earthLight,false)
-      }else renderOrbiter(destination,eye,portalCamera,probeSun)
+      }else if(!f.lowLink&&!f.low)renderOrbiter(destination,eye,portalCamera,probeSun)
+      else renderer.clear()
       renderer.setRenderTarget(null)
       renderer.setClearAlpha(1)
       station.position.copy(f.p).negate()
     }
     gate.animate(time,trailing?.64:f.field,gateWorld)
     sky.expose(camera)
+    renderIce(f,camera)
     renderer.render(scene,camera)
     renderer.autoClear=false
     if(f.body==='earth'&&!f.arrival)renderStation(renderer,camera,sun,scene.environment,false)
-    if(!f.deep&&!f.arrival)renderOrbiter(f.world,f.p,camera,sun)
+    if(!f.deep&&!f.arrival&&f.p.length()<20000)renderOrbiter(f.world,f.p,camera,sun)
     if(!f.arrival||t>5.65||trailing)renderGate(renderer,camera,sun,scene.environment,gateWorld.id==='hole')
     if(f.deep&&!f.arrival&&!projecting){
       const s=f.survey
@@ -389,6 +433,6 @@ export async function createWorld(canvas,flight){
     return {x:(1+screen.x)*innerWidth/2,y:(1-screen.y)*innerHeight/2,behind:target.z>=0,
       size:camera.projectionMatrix.elements[5]*innerHeight*.5/Math.max(.1,-target.z+86),raw:target}
   }
-  return {draw,view:liveView,renderer,load:sky.load,pointsAtGate,pickContact,reset(){framing=prior=limbProgress=0;Object.assign(liveView,{follow:false,yaw:.312,pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false})},
+  return {draw,view:liveView,renderer,load:sky.load,pointsAtGate,pickContact,reset(){framing=prior=limbProgress=0;Object.assign(liveView,{follow:false,yaw:flight.keel?.475:.312,pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false})},
     reduce(){if(scale>.78){scale-=.14;resize()}}}
 }

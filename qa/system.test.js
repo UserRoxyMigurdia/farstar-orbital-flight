@@ -127,7 +127,7 @@ test('heating shields, service trunks, truss hoops and coils are solid',()=>{
 })
 
 test('all eight planets can be measured in one manual flight without refuelling',()=>{
-  const f=new Flight()
+  const f=new Flight(undefined,'transport')
   f.started=true
   f.designate('probe')
   for(const [name,tape] of Object.entries(solar)){

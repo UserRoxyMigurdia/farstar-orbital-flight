@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {harbor} from './harbor.js'
 import {worlds,isOuterPort,moonPosition} from './system.js'
 import mercury from '../assets/mercury.jpg'
 import venus from '../assets/venus.jpg'
@@ -59,7 +60,7 @@ export async function preparePlanets(u,loader,renderer,limit){
     u.liveMap.value=cache.get(f.body)||null
     u.linkMap.value=cache.get(next)||null
     if(f.planetary)updateOrbit(u.livePlanet.value,f.world,local.copy(f.p).add(camera.position),f.orbitTime)
-    if(isOuterPort(next))updateOrbit(u.linkPlanet.value,worlds[next],f.arrival?local:worlds[next].exit,f.orbitTime)
+    if(isOuterPort(next))updateOrbit(u.linkPlanet.value,worlds[next],f.arrival?local:f.lowLink?harbor(f.orbitTime).exit:worlds[next].exit,f.orbitTime)
     if(f.preview)return // Keep the live flight’s loaded maps during an orbit preview.
     for(const [id,t] of cache){
       if(id!==f.body&&id!==next){t.dispose();cache.delete(id)}
@@ -127,6 +128,23 @@ vec4 ringDepth(float id,float r,float footprint){
   if(id==5.)return vec4(.43,.34,.30,.012*fineRing(r,1.77,.032,aa));
   return vec4(0.);
 }
+// Resolve the optically thin strands within the division as angular
+// resolution improves. These fine structures are procedural, not surveyed
+// positions. Filter against the radial pixel footprint at shallow angles.
+float ringStrands(float km,float pixel,float azimuth){
+  float wide=noise(vec2(km*.00442,7.8));
+  float medium=noise(vec2(km*.038,12.1));
+  float fine=noise(vec2(km*.188,81.3));
+  medium=mix(medium,.5,smoothstep(6.,52.,pixel));
+  fine=mix(fine,.5,smoothstep(1.6,9.,pixel));
+  float density=.012+.062*pow(wide,2.)+.07*pow(medium,3.)+.026*fine;
+  density*=.3+.7*smoothstep(120.,790.,abs(km-119900.));
+  float aa=max(.7,pixel);
+  density+=.23*fineRing(km,118028.,21.,aa)*min(1.,38./aa);
+  density+=.17*fineRing(km,118812.,38.,aa)*min(1.,69./aa);
+  density+=.20*fineRing(km,121463.,15.,aa)*min(1.,28./aa);
+  return density*(1.-smoothstep(46.,138.,pixel))*(.9+.15*noise(vec2(km*.01,azimuth*49.)));
+}
 vec3 traceRings(Planet w,vec3 rd,float surfaceDistance,vec3 bg){
   if(w.figure.x<5.||abs(rd.y)<.00001)return bg;
   float hit=-w.eye.y/rd.y;
@@ -134,7 +152,21 @@ vec3 traceRings(Planet w,vec3 rd,float surfaceDistance,vec3 bg){
   vec3 p=w.eye+rd*hit;
   float r=length(p);
   float pixel=frame.y*.0012;
-  vec4 section=ringDepth(w.figure.x,r,pixel*hit/max(.05,abs(rd.y)));
+  float footprint=pixel*hit/max(.0015,abs(rd.y));
+  vec4 section=ringDepth(w.figure.x,r,footprint);
+  if(w.figure.x==6.){
+    float km=r*60268.;
+    float width=footprint*60268.;
+    float gap=smoothstep(117600.,117710.,km)*(1.-smoothstep(121930.,122045.,km));
+    if(gap>0.){
+      float az=atan(p.z,p.x)+clock*.000148;
+      section.a+=gap*ringStrands(km,width,az);
+      section.rgb=mix(section.rgb,vec3(.652,.607,.527),gap);
+    }
+    float detail=(noise(vec2(km*.125,2.))-.5)*(1.-smoothstep(1.,15.,width));
+    section.rgb*=1.+.31*detail;
+  }
+  if(w.figure.x==6.)section.a*=smoothstep(350.,2100.,hit*60268000.);
   if(section.w<.00005)return bg;
   vec3 ob=vec3(1.,w.figure.y,1.);
   vec3 pos=p*ob,light=normalize(w.sun*ob);
@@ -144,6 +176,13 @@ vec3 traceRings(Planet w,vec3 rd,float surfaceDistance,vec3 bg){
   float side=w.sun.y*w.eye.y>0.?1.:.39;
   float variation=.96+.04*noise(vec2(r*2300.,r*31.));
   vec3 color=section.rgb*(.049+day*side*(.39+.66*sqrt(abs(w.sun.y))))*variation;
+  if(w.figure.x==6.){
+    // The dark side receives scattered sunlight, strongest in translucent
+    // lanes. No light through the dense band when Saturn blocks the Sun.
+    float glow=pow(max(0.,dot(rd,w.sun)),12.);
+    color+=vec3(.29,.235,.143)*day*glow*(1.-section.a);
+    color*=1.+.17*(noise(vec2(r*1284.,41.))-.5);
+  }
   return mix(bg,color,alpha);
 }
 float stripes(vec2 p){
@@ -233,7 +272,11 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,float sun,float mu){
     float tHit=-pos.y/w.sun.y;
     if(tHit>0.){
       float r=length(pos+w.sun*tHit);
-      float tau=ringDepth(id,r,.00058).a;
+      // Integrate the ring shadow across the Sun's projected diameter
+      // and the cloud pixel footprint to avoid flicker at grazing angles.
+      float width=max(.00058,(tHit*w.figure.z+frame.y*.00082*length(w.eye-pos))/max(.15,abs(w.sun.y)));
+      float tau=ringDepth(id,r,width).a;
+      if(id==6.)tau=.5*tau+.25*(ringDepth(id,r-.43*width,width).a+ringDepth(id,r+.43*width,width).a);
       direct*=pow(1.-min(.995,tau),.59/max(.18,abs(w.sun.y)));
     }
   }

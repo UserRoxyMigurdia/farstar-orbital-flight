@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {run,mobile} from './browser.mjs'
+import {runLegacy as run,mobile} from './browser.mjs'
 import {solar} from './inputs.mjs'
 
 await run(async({p,ticks,key,val,mark,play,shot,connect,region,chart})=>{

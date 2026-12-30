@@ -1,3 +1,4 @@
+import {division} from './cruise.js'
 import {holeOrbit} from './blackhole.js'
 import {experiments} from './research.js'
 import {routes,worlds,orbitSpeed} from './system.js'
@@ -96,6 +97,7 @@ export function navigation(f,world,actions){
   const wrapper=by('navigator'),list=by('destinations'),main=by('ephemeris')
   const g=main.getContext('2d')
   const buttons=[],images=new Map()
+  let low=false
   let selected=null,busy=false,artReady=false,atlas,ring,black
   const current=()=>selected===f.world
   function imageFor(w){
@@ -148,6 +150,10 @@ export function navigation(f,world,actions){
     selected=w
     const here=current(),hole=w.id==='hole'
     by('chartPrediction').hidden=!hole
+    const playable=w.id==='saturn'&&!f.started&&!f.trial&&(f.fast||low)
+    by('ringTrial').hidden=!playable
+    by('portMode').hidden=w.id!=='saturn'||here
+    text('portMode',low?'近环港':'高轨门')
     text('targetName',w.name)
     text('targetCode',english[w.index-1].toUpperCase())
     for(const [i,el] of buttons.entries()){
@@ -168,6 +174,13 @@ export function navigation(f,world,actions){
     text('missionText',hole?'调查失联的远星 04，比较中继台两侧的回执。':'跨度约 '+w.span+' m　'+w.hardware)
     by('logText').hidden=!f.book.has(w.id)
     text('logText',f.book.has(w.id)?experiments[w.id].note:'')
+    if(w.id==='saturn'&&!here&&low){
+      text('missionText','近环港　与冰群同向绕行。用常规推进靠近环面，注意避开冰块。')
+      by('navFacts').children[0].replaceChildren('出门环高',Object.assign(document.createElement('b'),{textContent:'105 m'}))
+      by('navFacts').children[1].querySelector('b').textContent=(Math.sqrt(w.mu/division.radius)/1000).toFixed(2)+' km/s'
+    }else if(playable)text('missionText','高轨门　120 秒手动穿环。点下方高轨门或按 U 切换至近环港，低速飞入冰群。')
+    else if(w.id==='saturn'&&!here&&!f.fast)text('missionText','运输艇可从近环港进入冰群。点高轨门或按 U 切换。')
+    else if(w.id==='saturn'&&f.fast)text('missionText','按 4 标记卡西尼缝，X 切换场推进。到达环面前注意制动。')
     text('depart',here?(hole?'返回飞船':'标记本地卫星'):'连接并标记星门'+(matchMedia('(pointer:coarse)').matches?'':'　G'))
     text('navHint',here?'标记不改变航向和速度。':'穿过门环中心才会跃迁。出门时保留速度。')
     by('navError').hidden=true
@@ -196,7 +209,7 @@ export function navigation(f,world,actions){
     text('depart','正在连接…')
     try{
       await world.load(w.id)
-      if(!f.setRoute(w.id))throw Error('route locked')
+      if(!f.setRoute(w.id,low))throw Error('route locked')
       actions.resume()
     }catch(e){
       console.error(e)
@@ -211,12 +224,37 @@ export function navigation(f,world,actions){
   by('navClose').onclick=()=>{if(!busy)actions.resume()}
   wrapper.addEventListener('click',e=>{if(e.target===wrapper&&!busy)actions.resume()})
   by('chartPrediction').onclick=()=>{if(!busy)actions.predict()}
+  async function trial(){
+    if(busy||by('ringTrial').hidden||selected.id!=='saturn'||f.started)return
+    busy=true
+    by('ringTrial').disabled=true
+    try{
+      await world.load('saturn')
+      actions.trial(low)
+    }catch(e){
+      console.error(e)
+      text('navError','土星载入失败，请重试')
+      by('navError').hidden=false
+    }finally{
+      by('ringTrial').disabled=false
+      busy=false
+    }
+  }
+  const changePort=()=>{
+    if(busy||by('portMode').hidden)return
+    low=!low
+    select(selected)
+  }
+  by('portMode').onclick=changePort
+  by('ringTrial').onclick=trial
   by('depart').onclick=()=>confirm()
   let prepared=false
   return {
     open(restore=false){
       if(busy||f.arrival||f.result)return
       actions.pause()
+      low=f.lowLink
+      text('shipName',f.callsign+'　/　NAV')
       text('currentOrbit',f.world.name+'轨道')
       text('navProgress','观测记录　'+f.book.count+' / 8')
       wrapper.hidden=false
@@ -227,6 +265,8 @@ export function navigation(f,world,actions){
     },
     key(code){
       if(busy)return
+      if(code==='KeyU')return changePort()
+      if(code==='KeyK')return trial()
       if(code==='KeyO'&&selected.id==='hole')return actions.predict()
       if(['Escape','KeyN','KeyP'].includes(code))return actions.resume()
       if(code==='Enter'||code==='KeyG')return confirm()

@@ -1,4 +1,4 @@
-import {run} from './browser.mjs'
+import {runLegacy as run} from './browser.mjs'
 import {travel} from './inputs.mjs'
 import {writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'

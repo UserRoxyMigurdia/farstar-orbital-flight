@@ -44,7 +44,7 @@ export class Cabin {
     if(on)this.unlock()
     if(this.ctx)this.master.gain.setTargetAtTime(on?.34:0,this.ctx.currentTime,.02)
   }
-  update(level,paused,phase=-1){
+  update(level,paused,phase=-1,rcs=0,field=false){
     if(!this.ctx)return
     const t=this.ctx.currentTime
     const intensity=Math.min(1.8,level)
@@ -53,10 +53,13 @@ export class Cabin {
     const gate=Math.max(0,Math.min(1,(phase+.72)/.46))
     const engine=paused?0:1-gate
     const fade=(paused||gate>0) ? .04 : .096
-    this.turbine.gain.setTargetAtTime(engine*(.043+intensity*.91),t,fade)
-    this.vibeGain.gain.setTargetAtTime(engine*(.023+.104*intensity),t,.06)
-    this.vibration.frequency.setTargetAtTime(52+intensity*35,t,.097)
-    this.filter.frequency.setTargetAtTime(190+intensity*310,t,.13)
+    // Structure-borne sound in the cabin. The reaction jets give short
+    // valve bursts, while the field coils load the low-frequency bus.
+    const valve=Math.min(1,rcs)
+    this.turbine.gain.setTargetAtTime(engine*(.043+intensity*(field?.21:.91)+valve*.41),t,valve?.022:fade)
+    this.vibeGain.gain.setTargetAtTime(engine*(.023+(field?.145:.104)*intensity),t,.06)
+    this.vibration.frequency.setTargetAtTime(field?36+intensity*17:52+intensity*35,t,.097)
+    this.filter.frequency.setTargetAtTime(190+intensity*(field?88:310)+valve*920,t,valve?.015:.13)
 
     // Only the load changes. Let the vibration die with the eclipse, then
     // slowly settle onto the exit orbit without a pitch sweep or a burst.

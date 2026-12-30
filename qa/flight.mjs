@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {run} from './browser.mjs'
-import {direct} from './inputs.mjs'
+import {dock as direct} from './keel-inputs.mjs'
 await run(async({p,key,click,ticks,play,shot,connect,mark,val,region})=>{
   await shot('ready')
   for(const id of ['axes','task','targetMenu','cameraMode','scienceName','measurement','deltaV']){
@@ -57,6 +57,23 @@ await run(async({p,key,click,ticks,play,shot,connect,mark,val,region})=>{
   await play(direct.slice(-1))
   assert.equal(await val('panelTitle'),'交会完成')
   await shot('report')
+  await click('#chooseCraft')
+  await click('[data-hull="transport"]')
+  await ticks(0)
+  await shot('board-legacy')
+  await click('#board')
+  await ticks(1)
+  assert.equal(await val('panelTitle'),'交会完成')
+  await click('#refuel')
+  await ticks(0)
+  assert.equal(await val('hullId'),'YX-07')
+  assert.equal(await region(),'earth')
+  assert.ok(+await val('distance')>700)
+  assert.ok(await p.locator('#drive').isHidden())
+  await play([[250,'s']])
+  assert.ok(+await val('velocity')>10)
+  await key('b')
+  assert.ok(await p.locator('#hangar').isHidden())
   await key('r')
   await ticks(0)
   assert.equal(await val('fuel'),'100.0')

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {run} from './browser.mjs'
+import {runLegacy as run} from './browser.mjs'
 import {travel} from './inputs.mjs'
 await run(async({p:page,key,ticks,play,region})=>{
 const snap=async name=>(await page.screenshot({path:'qa/'+name+'.png'})).toString('base64')

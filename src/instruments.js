@@ -22,7 +22,7 @@ export function windowState(f){
 // conditions as the receiver. Looking at a target with a free camera is not aim.
 export function instrument(f){
   const {mark,book}=f
-  if(mark==='gate')return null
+  if(mark==='gate'||mark==='ring')return null
   const axis=mark==='axis',port=mark==='port',probe=mark==='probe'
   const exp=probe?experiments[f.body]:null
   const geometryNow=axis?geometry(f.p):null
