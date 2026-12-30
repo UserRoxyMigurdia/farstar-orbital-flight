@@ -1,4 +1,5 @@
 import {Vector3} from 'three'
+import {lockOffset,axisLimit,matchTolerance} from './docking.js'
 import {beam,geometry,echoDelay} from './survey.js'
 import {experiments,evidenceTitle} from './research.js'
 
@@ -43,8 +44,10 @@ export function instrument(f){
   if(axis&&!geometryNow.inside)issue='靠近测点'
   else if(!axis&&(d<min||d>max))issue=d<min?'退离目标':'进入量程'
   else if(port&&f.sail&&(f.rig.open||f.rig.spread))issue='先收帆再对接'
-  else if(port&&(f.p.z<=0||r>4))issue='从正面收拢轴偏'
-  else if(port&&angle(forward.clone().applyQuaternion(f.q),forward)>12)issue='船首偏离对接轴'
+  else if(port&&(f.p.z<=0||r>lockOffset))issue='从正面收拢轴偏'
+  else if(port&&angle(forward.clone().applyQuaternion(f.q),forward)>axisLimit)issue='船首偏离对接轴'
+  else if(port&&f.canMatch&&!f.matching&&f.power>0)issue='松开推力键'
+  else if(port&&f.matching&&f.speed>=matchTolerance)issue='相对速度归零中'
   else if(f.speed>limit)issue='降低相对速度'
   else if(align>cone)issue=axis?'对准星野':'对准目标'
   else if(axis&&!geometryNow.blocked&&geometryNow.offset<5)issue='离开波束边缘'

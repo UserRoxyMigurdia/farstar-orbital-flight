@@ -2,19 +2,20 @@ import {Vector3,Quaternion} from 'three'
 import {prototypes} from './prototypes.js'
 import {ringOrbit} from './ring-space.js'
 import {division} from './cruise.js'
-import {worlds} from './system.js'
+import {worlds,gateFactor} from './system.js'
 
 const w=worlds.saturn
 const tilt=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-.32)
 const rate=Math.sqrt(w.mu/division.radius**3)
 // The low port follows a circular reference orbit. Small station-keeping
-// holds the aperture above the ice and 825 m behind the exit plane.
+// keeps the lower rim and trusses clear of ice as the gate grows. Only
+// the support offset changes, preserving the exit altitude and velocity.
 // p and v remain in the original, inclined Saturn survey frame.
 export function harbor(t){
   const state=ringOrbit(t,division.radius,105,0)
   const q=state.q.multiply(tilt)
   const normal=new Vector3(0,0,1).applyQuaternion(q)
-  const arm=normal.clone().multiplyScalar(825)
+  const arm=normal.clone().multiplyScalar(825*gateFactor)
   const p=state.p.clone().add(arm)
   const omega=state.normal.clone().multiplyScalar(rate).sub(w.omega)
   const v=new Vector3().crossVectors(omega,arm).add(state.v)

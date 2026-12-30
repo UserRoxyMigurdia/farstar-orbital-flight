@@ -77,5 +77,5 @@ await run(async({p,key,click,ticks,play,shot,connect,mark,val,region})=>{
   await key('r')
   await ticks(0)
   assert.equal(await val('fuel'),'100.0')
-  console.log('No pilot assistance, inertial coast and manual docking PASS')
+  console.log('Inertial coast, station approach and manual locking PASS')
 })

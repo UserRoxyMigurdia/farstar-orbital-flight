@@ -237,22 +237,32 @@ void main(){
   }
   if(coverage>.0001){
     float id=remote?linkID:liveID;
+    // Inbound rays can already use the local planet texture before the
+    // spacecraft changes reference frame. Keep flight and optics separate.
+    float resolved=id==0.?approachWeight(rd):0.;
+    vec3 surfaceRay=rd;
+    if(resolved>0.){
+      id=resolvedBody.x;
+      surfaceRay=id==3.?rd*toSpace:rd*livePlanet.fixedStars;
+    }
     vec3 light;
     if(id==9.)light=blackHole(rd,scatter);
     else if(id==0.)light=starLight(rd);
-    else if(id==3.)light=earthSky(rd);
+    else if(id==3.)light=earthSky(surfaceRay);
     else{
       Planet w=livePlanet;
       if(remote)w=linkPlanet;
-      light=solarSky(rd,w,remote);
+      light=solarSky(surfaceRay,w,remote);
     }
-    if(!remote&&!occluded&&id!=9.)light=planetDiscs(light,rd);
+    if(resolved>0.)light=mix(planetDiscs(starLight(rd),rd),light,resolved);
+    else if(!remote&&!occluded&&id!=9.)light=planetDiscs(light,rd);
     if(probePass>.5){
       // The direct sun is sampled separately by a shadow-casting light.
       if(id!=9.)light=pow(clamp(light,0.,1.),vec3(2.2));
       gl_FragColor=vec4(light,1.);
       return;
     }
+    if(!remote&&layer.w>0.)light=entering(light,rd,id);
     if(remote&&id!=9.)light=stationOverlay(rd,light);
     vec3 tint=linkID==3.?vec3(.32,.52,.98):vec3(1.04,.63,.34);
     rgb+=coverage*mix(light,tint*dot(light,vec3(.4,.51,.09)),chromatic);

@@ -109,6 +109,7 @@ export function kit(root){
   function finish(){
     for(const [m,arr] of pieces){
       const geo=mergeGeometries(arr)
+      geo.userData.partSizes=arr.map(g=>g.attributes.position.count)
       const mesh=new T.Mesh(geo,m)
       mesh.castShadow=mesh.receiveShadow=!m.isMeshBasicMaterial
       root.add(mesh)

@@ -110,7 +110,7 @@ test('new and legacy drive envelopes, surface impacts and fast hardware collisio
   f.body='hole'
   assert.ok(!f.toggleDrive())
   const h=sortie()
-  h.p.copy(h.gate).add(new Vector3(174,0,540))
+  h.p.copy(h.gate).add(new Vector3(h.aperture+29,0,540))
   h.v.set(0,0,-8e5)
   run(h,1)
   assert.equal(h.result,'gateImpact')

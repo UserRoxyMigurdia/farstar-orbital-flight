@@ -77,6 +77,7 @@ export function batch(target,model,paints,resolve=surface,prepare=null){
   })
   for(const [name,geos] of bins){
     const mesh=new T.Mesh(mergeGeometries(geos),paints[name])
+    mesh.geometry.userData.partSizes=geos.map(g=>g.attributes.position.count)
     mesh.name=name
     mesh.castShadow=mesh.receiveShadow=true
     target.add(mesh)

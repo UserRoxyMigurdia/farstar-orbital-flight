@@ -1,4 +1,5 @@
 import {run} from './browser.mjs'
+import {mainBurn,trimBurns} from './transfer.js'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdirSync} from 'node:fs'
@@ -11,9 +12,9 @@ await run(async({p,chart,key,ticks,val,play})=>{
   await key('k')
   await key('x')
   await ticks(15600)
-  await play([[8728,'w']])
+  await play([[mainBurn,'w']])
   await p.keyboard.down('s')
-  await ticks(8728-120*36)
+  await ticks(mainBurn-120*36)
   const encoder=spawn(process.env.FFMPEG||'ffmpeg',[
     '-loglevel','error','-y','-f','image2pipe','-framerate',String(fps),'-vcodec','mjpeg','-i','pipe:0',
     '-vf','scale=1280:720:flags=lanczos,setsar=1','-an','-c:v','libx264','-threads','4','-crf','15','-preset','veryfast','-pix_fmt','yuv420p',
@@ -38,22 +39,18 @@ await run(async({p,chart,key,ticks,val,play})=>{
     await film(6,4)
     await film(12)
     await p.keyboard.up('s')
-    await p.keyboard.down('ShiftLeft')
-    await film(1)
-    await ticks(62)
-    await p.keyboard.down('z')
-    await ticks(56)
-    await p.keyboard.up('ShiftLeft')
-    await p.keyboard.down('w')
-    await ticks(31)
-    await p.keyboard.up('w')
-    await p.keyboard.up('z')
-    assert.match(await val('measurement'),/422\.7 km/)
+    for(const [n,...keys] of trimBurns){
+      for(const k of keys)await p.keyboard.down(k)
+      await film(Math.floor(n/5)/fps)
+      await ticks(n%5)
+      for(const k of keys)await p.keyboard.up(k)
+    }
+    assert.match(await val('measurement'),/421\.3 km/)
     await film(1)
     // Deliberately overload an energised coil by turning under full thrust.
-    await p.keyboard.down('a')
-    await p.keyboard.down('w')
-    await film(7)
+    await p.keyboard.down('ArrowLeft')
+    await p.keyboard.down('s')
+    await film(11)
     assert.match(await val('replay'),/解体/)
   }finally{encoder.stdin.end()}
   const [status]=await finished

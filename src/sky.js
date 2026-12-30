@@ -1,6 +1,7 @@
 import {earthMoon,frameRotation,sunDirection} from './solar.js'
 import {solarUniforms,solarGLSL} from './solar-light.js'
 import {makeGas} from './accretion.js'
+import {entrySky,entryShader} from './entry-sky.js'
 import {holeOrbit,beta,gamma,period as gatePeriod,radial as orbitOut,prograde,shadow,diskInner,diskOuter,diskAt,orbitMatrix} from './blackhole.js'
 import * as T from 'three'
 import {earthRadius,radial,axis,up,rate,portalRadius,gateCenter,earthExit} from './flight.js'
@@ -13,6 +14,14 @@ import clouds from '../assets/cloud.jpg'
 import night from '../assets/night.jpg'
 import moon from '../assets/moon.jpg'
 import stars from '../assets/stars.jpg'
+import mercury from '../assets/mercury.jpg'
+import venus from '../assets/venus.jpg'
+import mars from '../assets/mars.jpg'
+import jupiter from '../assets/jupiter.jpg'
+import saturn from '../assets/saturn.jpg'
+import uranus from '../assets/uranus.jpg'
+import neptune from '../assets/neptune.jpg'
+import rings from '../assets/rings.png'
 
 const V=(...a)=>new T.Vector3(...a)
 const sun0=V(-1.161,.046,-1).normalize()
@@ -91,6 +100,19 @@ vec3 earth(vec3 n,float mu,float sunDot,float fresnel,vec3 cloudN){
  vec3 terrain=texture2D(earthDay,uv).rgb;
  float ocean=smoothstep(.018,.085,terrain.b-terrain.r);
  terrain=mix(terrain*vec3(.93,.98,1.07),vec3(.025,.113,.215)+terrain*.44,ocean);
+ // Add fine relief once a day-map texel spans several pixels. Evaluate the
+ // relief on rotating ground coordinates so changing FOV only changes LOD.
+ float footprint=length(n-radial)*6371.*frame.y*.00135/max(.15,mu);
+ float detail=1.-smoothstep(.12,1.3,footprint);
+ if(detail>0.){
+   vec2 field=uv*vec2(18432.,9216.);
+   float ridges=abs(noise(field)*2.-1.);
+   float slope=noise(field*3.4+ridges*1.5)-.5;
+   float granular=(noise(field*10.)-.5)*(1.-smoothstep(.045,.27,footprint));
+   vec3 rock=vec3(.15,.146,.108)*max(0.,ridges+.4*slope-.64)*detail;
+   terrain=mix(terrain*(1.+detail*(.35*slope+.26*granular))+rock,terrain,ocean);
+   ocean*=1.+detail*(.41*slope+.25*granular);
+ }
  vec3 cities=texture2D(earthNight,uv).rgb;
  float cirrus=texture2D(cloudMap,cloudUV*5.+.17+wind*2.).r;
  float wisps=texture2D(cloudMap,cloudUV*18.+.5-wind*5.).r;
@@ -146,8 +168,10 @@ vec3 airglow(vec3 rd,float b,float disc){
 vec3 earthSky(vec3 rd){
  float b=dot(radial,rd);
  float h=max(0.,dot(radial,radial)-1.);
- float disc=b*b-h;
- float altitude=(-b-sqrt(h))*max(1.,sqrt(h)*2.7);
+ // The point-to-ray distance keeps the limb stable hundreds of radii out.
+ vec3 impact=cross(radial,rd);
+ float disc=1.-dot(impact,impact);
+ float altitude=(b<0.?disc/max(.00001,sqrt(h)-b):-b-sqrt(h))*max(1.,sqrt(h)*2.7);
  float size=dot(rd,toSun);
  float r=length(rd-toSun);
  vec3 rgb;
@@ -181,7 +205,7 @@ vec3 earthSky(vec3 rd){
  rgb+=glow*visible*smoothstep(-.345,-.323,dot(normalize(radial),toSun))*smoothstep(.6,.96,size);
  return rgb;
 }
-`+planetShader+solarGLSL+lensing
+`+planetShader+solarGLSL+entryShader+lensing
 // The sky pass stores compressed disk radiance in alpha before drawing
 // the local hardware. Filter that signal, so the glow follows the actual
 // lensed, partially obscured gas and never the outline of the shadow.
@@ -235,8 +259,8 @@ export async function makeSky(scene,renderer,stationTexture){
     return t
   }))
   const u={moonSize:{value:.0045}}
-  const solar=solarUniforms(u)
-  const planetary=await preparePlanets(u,loader,renderer,limit)
+  const solar=solarUniforms(u),entry=entrySky(u)
+  const planetary=await preparePlanets(u,loader,renderer,limit,{mercury,venus,mars,jupiter,saturn,uranus,neptune,rings})
   const horizontal=V().crossVectors(beam,V(0,1,0)).normalize()
   const vertical=V().crossVectors(horizontal,beam)
   u.sight={value:new T.Matrix3().set(...horizontal,...vertical,...beam)}
@@ -275,8 +299,9 @@ export async function makeSky(scene,renderer,stationTexture){
     const size=Math.tan(camera.fov*Math.PI/360)
     u.frame.value.set(size*camera.aspect,size)
     u.clock.value=time
-    planetary.update(flight,camera)
-    solar(flight,camera)
+    const near=solar(flight,camera)
+    planetary.update(flight,camera,near)
+    entry(flight,camera)
     u.gateRadius.value=flight.aperture||1
     mask.scale.setScalar(flight.world.scale)
     u.animation.value=timeVisual
@@ -297,9 +322,12 @@ export async function makeSky(scene,renderer,stationTexture){
     u.gateNormal.value.copy(flight.normal)
     u.gateRight.value.crossVectors(V(0,1,0),flight.normal).normalize()
     u.gateUp.value.crossVectors(flight.normal,u.gateRight.value)
-    if(flight.body==='earth')u.toSun.value.copy(u.solarDisc.value)
+    const inbound=near?.id==='earth'&&near.blend>0
+    if(inbound)u.toSun.value.copy(u.solarDisc.value).applyQuaternion(frameRotation('earth',time).invert())
+    else if(flight.body==='earth')u.toSun.value.copy(u.solarDisc.value)
     else u.toSun.value.copy(sunDirection('earth',time))
-    const relative=earthMoon(time).p.sub(flight.body==='earth'?flight.p:earthExit).sub(camera.position)
+    const eye=inbound?near.eye:flight.body==='earth'?flight.p.clone().add(camera.position):earthExit
+    const relative=earthMoon(time).p.sub(eye)
     u.moonSize.value=Math.min(.99999,1737400/relative.length())
     u.toMoon.value.copy(relative).normalize()
     u.passes.value[0].set(-.39,.164,-1).normalize().applyAxisAngle(up,-.0116*time)
@@ -309,10 +337,7 @@ export async function makeSky(scene,renderer,stationTexture){
     m.makeRotationAxis(axis,rate*time)
 
     u.earthRotation.value.setFromMatrix4(m.premultiply(mapFrame).premultiply(new T.Matrix4().makeRotationY(.00007292*time)))
-    u.radial.value.copy(radial)
-    if(flight.body==='earth')u.radial.value.add(flight.p).add(camera.position)
-    else u.radial.value.add(earthExit)
-    u.radial.value.multiplyScalar(1/earthRadius)
+    u.radial.value.copy(radial).add(eye).multiplyScalar(1/earthRadius)
     return u.toSun.value
   }
   // A low resolution sky pass supplies the PBR materials with real local
@@ -323,10 +348,17 @@ export async function makeSky(scene,renderer,stationTexture){
   const target=new T.WebGLRenderTarget(256,128,{depthBuffer:false,type:hdr?T.HalfFloatType:T.UnsignedByteType})
   target.texture.mapping=T.EquirectangularReflectionMapping
   target.texture.wrapS=T.RepeatWrapping
-  let sampledBody='',sampledTime=-Infinity
+  let sampledBody='',sampledMap=null,sampledTime=-Infinity,sampledRadius=0
   draw.reflections=(camera,f)=>{
-    if(sampledBody!==f.body||Math.abs(sampledTime-f.orbitTime)>(f.preview?50:9)){
+    // A fast plunge can fill the sky long before the timed probe update.
+    // Refresh in angular increments, keeping unrelated prefetches invisible.
+    const eye=f.body==='earth'?u.radial.value:f.planetary?u.livePlanet.value.eye:null
+    const radius=eye?1/Math.max(1,eye.length()):0
+    if(sampledBody!==f.body||sampledMap!==u.liveMap.value||Math.abs(radius-sampledRadius)>.2||
+      Math.abs(sampledTime-f.orbitTime)>(f.preview?50:f.air?1:9)){
       sampledBody=f.body
+      sampledMap=u.liveMap.value
+      sampledRadius=radius
       sampledTime=f.orbitTime
       u.probePass.value=1
       renderer.setRenderTarget(target)

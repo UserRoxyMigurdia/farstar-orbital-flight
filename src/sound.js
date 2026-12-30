@@ -33,6 +33,18 @@ export class Cabin {
     }
     this.hull=resonance(52,2.6)
     this.frame=resonance(96,3.1)
+    // Airflow coupled into the pressure hull, independent of engine power.
+    const wind=c.createBiquadFilter(),air=c.createGain()
+    wind.type='bandpass';wind.frequency.value=480;wind.Q.value=.54
+    air.gain.value=0
+    source.connect(wind).connect(air).connect(output)
+    this.wind=wind;this.air=air.gain
+    // The pilot hears the fluid manifold through the helmet and seat.
+    const pump=c.createBiquadFilter(),returnLine=c.createGain()
+    pump.type='bandpass';pump.frequency.value=290;pump.Q.value=1.75
+    returnLine.gain.value=0
+    source.connect(pump).connect(returnLine).connect(output)
+    this.pump=pump;this.fluid=returnLine.gain
     source.start()
     const osc=this.vibration=c.createOscillator()
     osc.type='sine';osc.frequency.value=52
@@ -44,10 +56,19 @@ export class Cabin {
     if(on)this.unlock()
     if(this.ctx)this.master.gain.setTargetAtTime(on?.34:0,this.ctx.currentTime,.02)
   }
-  update(level,paused,phase=-1,rcs=0,field=false){
+  update(level,paused,phase=-1,rcs=0,field=false,entry=0,wreck=0,pressure=0){
     if(!this.ctx)return
     const t=this.ctx.currentTime
+    const filling=pressure>=20&&pressure<70
+    const circulating=pressure>=70&&pressure<120
+    const pulseRate=1+.13*Math.sin(t*3.4)+.06*Math.sin(t*1.2)
+    this.fluid.setTargetAtTime(paused?0:(filling?.065:circulating?.023:0)*pulseRate,t,.19)
+    this.pump.frequency.setTargetAtTime((filling?401:205)*pulseRate,t,.18)
     const intensity=Math.min(1.8,level)
+    const flow=paused?0:entry**1.65*Math.exp(-wreck*1.8)
+    const buffet=flow*(1+.13*Math.sin(t*24)+.05*Math.sin(t*57))
+    this.air.setTargetAtTime(.195*buffet,t,.07)
+    this.wind.frequency.setTargetAtTime(164+flow*418,t,.12)
     // Fade the ordinary engine out before the aperture. Phase returns to
     // -0.72 away from the gate, including an aborted approach or a reset.
     const gate=Math.max(0,Math.min(1,(phase+.72)/.46))
@@ -66,8 +87,71 @@ export class Cabin {
     const pulse=(center,width)=>Math.exp(-(((phase-center)/width)**2))
     const contact=pulse(.08,.6),shadow=pulse(2.88,.82),release=pulse(5.02,.49)
     const load=paused?0:gate*(1-pulse(4.1,.55))*(1-.84*pulse(1.23,.46))
-    this.hull.setTargetAtTime(load*(.38+3.7*contact+3.2*shadow+2.45*release),t,.075)
-    this.frame.setTargetAtTime(load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
+    this.hull.setTargetAtTime(2.27*buffet+load*(.38+3.7*contact+3.2*shadow+2.45*release),t,.075)
+    this.frame.setTargetAtTime(1.23*buffet+load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
+  }
+  footfall(step){
+    if(!this.ctx||!this.enabled)return
+    // A damped impact through the floor plate, then the boot catch.
+    const c=this.ctx,side=step%2
+    for(const [delay,hz,amp,decay] of [[0,136+side*11,.87,.19],[.036,890+side*62,.12,.078]]){
+      const t=c.currentTime+delay
+      const source=c.createBufferSource(),filter=c.createBiquadFilter(),env=c.createGain()
+      source.buffer=this.staticBuffer
+      filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=1.23
+      env.gain.setValueAtTime(0,t)
+      env.gain.linearRampToValueAtTime(amp,t+.006)
+      env.gain.exponentialRampToValueAtTime(.0001,t+decay)
+      source.connect(filter).connect(env).connect(this.master)
+      source.start(t,(step*.531+delay)%7,decay)
+    }
+  }
+  latch(){
+    if(!this.ctx||!this.enabled)return
+    const c=this.ctx
+    for(const [offset,hz] of [[0,770],[.106,245]]){
+      const when=c.currentTime+offset
+      const src=c.createBufferSource(),filter=c.createBiquadFilter(),env=c.createGain()
+      src.buffer=this.staticBuffer
+      filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=2.2
+      env.gain.setValueAtTime(.34,when)
+      env.gain.exponentialRampToValueAtTime(.0001,when+.18)
+      src.connect(filter).connect(env).connect(this.master)
+      src.start(when,2.8+offset,.2)
+    }
+  }
+  tear(stage){
+    if(!this.ctx||!this.enabled)return
+    // Brief metal snaps followed by a low vibration through the frame.
+    // Excite the hull with filtered noise from the existing cabin buffer.
+    const c=this.ctx,force=.34+.057*stage
+    // A short mechanical knock and its reflection along the keel. The
+    // low resonance falls as the failing joint loses its tension.
+    for(const [offset,hz,amp,span] of [[0,151,.37,.245],[.115,82,.23,.32],[.29,337,.09,.105]]){
+      const t=c.currentTime+offset
+      const mode=c.createOscillator(),level=c.createGain()
+      const start=hz*(1.12-.029*stage)
+      mode.frequency.setValueAtTime(start,t)
+      mode.frequency.exponentialRampToValueAtTime(start*.49,t+span*.4)
+      level.gain.setValueAtTime(.0001,t)
+      level.gain.linearRampToValueAtTime(force*amp,t+.003)
+      level.gain.exponentialRampToValueAtTime(.0001,t+span)
+      mode.connect(level).connect(this.master)
+      mode.start(t);mode.stop(t+span)
+    }
+    for(const [delay,hz,duration,level] of [[0,1740,.086,.54],[.049,635,.17,.67],[.086,122,.59,1.58],[.23,331,.18,.31]]){
+      const t=c.currentTime+delay
+      const src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain()
+      src.buffer=this.staticBuffer
+      filter.type='bandpass';filter.Q.value=1.7
+      filter.frequency.setValueAtTime(hz,t)
+      filter.frequency.exponentialRampToValueAtTime(hz*.54,t+duration)
+      gain.gain.setValueAtTime(0,t)
+      gain.gain.linearRampToValueAtTime(level*force,t+.005)
+      gain.gain.exponentialRampToValueAtTime(.0001,t+duration)
+      src.connect(filter).connect(gain).connect(this.master)
+      src.start(t,stage*.71+delay,duration)
+    }
   }
   radio(reply){
     if(!this.ctx||!this.enabled)return
@@ -93,6 +177,6 @@ export class Cabin {
     const osc=c.createOscillator(),vol=c.createGain()
     osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(freq*.79,t+duration)
     vol.gain.setValueAtTime(.13,t);vol.gain.exponentialRampToValueAtTime(.0001,t+duration)
-    osc.connect(vol).connect(this.master);osc.start();osc.stop(t+duration)
+    osc.connect(vol).connect(this.master);osc.start(t);osc.stop(t+duration)
   }
 }

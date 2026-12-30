@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {prototypes} from './prototypes.js'
+import {wakeDebris} from './entry-debris.js'
 import {explorers} from './explorers.js'
 
 const V=(...v)=>new T.Vector3(...v),Q=()=>new T.Quaternion()
@@ -77,9 +78,10 @@ function eject(body,velocity,spin,energy,source,rand){
 // term change both recoil and energy available for fragmentation.
 export function breakBodies(f,pieces,ice=[],rand=random(74)){
   const hit=f.impact,kind=hit.kind||f.result
-  const internal=kind==='breakup'||f.result==='breakup'
+  const internal=kind==='breakup'||kind==='entryBreakup'||f.result==='breakup'
   const frozen=ice.length>0
-  const mass=(f.hull==='heavy'?105000:prototypes[f.hull]?.dry??explorers[f.hull]?.dry??10600)+(f.fuel||0)
+  const dry=f.hull==='heavy'?105000:prototypes[f.hull]?.dry??explorers[f.hull]?.dry??10600
+  const mass=f.mass??(dry+(f.fuel||0)-(f.shedMass||0))
   const ship=assembly(pieces,mass)
   const length=lengths[f.hull]||20
   const radius=hit.radius||2
@@ -105,7 +107,7 @@ export function breakBodies(f,pieces,ice=[],rand=random(74)){
   const tumble=spin.clone().addScaledVector(angularResponse,impulse)
   // Pressurised equipment and ruptured tanks provide internal work.
   // Inelastic losses also pay for heating, crushing and vaporisation.
-  const stored=hit.storedEnergy??mass*(internal?34:9)
+  const stored=hit.storedEnergy??mass*(kind==='entryBreakup'?180:internal?34:9)
   const released=stored+energyLoss*(frozen?.16:.11)
   const iceEnergy=frozen?energyLoss*.055:0
   eject(ship,out,tumble,released-iceEnergy,contact,rand)
@@ -123,7 +125,8 @@ export function breakBodies(f,pieces,ice=[],rand=random(74)){
   let variance=0
   for(const p of pieces)variance+=p.mass*p.velocity.distanceToSquared(out)
   const spread=Math.sqrt(variance/mass)
-  const rate=Math.min(1,(5+length*.18)/Math.max(.01,spread))
+  const airRate=kind==='entryBreakup'?Math.min(.68,Math.sqrt(1230/Math.max(1,hit.pressure))):1
+  const rate=Math.min(airRate,(5+length*.18)/Math.max(.01,spread))
   Object.assign(hit,{impulse,recoil,released,rate,fragments:pieces.length+ice.length})
   return {ship,cloud,velocity,spin,otherMass,recoil,normal:n,contact,length,spread,rate,energyLoss,stored}
 }
@@ -142,9 +145,13 @@ export function separateHull(model,hull,q){
     const positions=geometry.attributes.position
     if(!positions||mesh.material.isShaderMaterial||mesh.material.transparent||
       mesh.isInstancedMesh||geometry.isInstancedBufferGeometry||Array.isArray(mesh.material))return
-    const index=geometry.index,count=index?index.count:positions.count
+    // An indexed view of the remaining hull excludes pieces already
+    // torn free. Respect its live triangle range in the final breakup.
+    const index=geometry.index,{start,count}=geometry.drawRange
+    const end=Math.min(index?index.count:positions.count,start+count)
+    if(end<=start)return
     const subset=new Map()
-    for(let j=0;j<count;j+=3){
+    for(let j=start;j<end;j+=3){
       const u=index?index.getX(j):j,v=index?index.getX(j+1):j+1,w=index?index.getX(j+2):j+2
       a.fromBufferAttribute(positions,u).applyMatrix4(matrix)
       b.fromBufferAttribute(positions,v).applyMatrix4(matrix)
@@ -330,6 +337,7 @@ function animation(f,model,scene,camera){
   const flash=lightBurst(group,event,rand)
   const {ship,normal,spread,length,rate}=event
   const pieces=parts.concat(ice)
+  const wake=f.result==='entryBreakup'?wakeDebris(f,group,pieces,event,rand):null
   const drift=V(),look=V(),view=V(),axis=V(),rotation=Q()
   const up=V(0,1,0).applyQuaternion(f.q)
   const side=V(1,0,0).applyQuaternion(f.q)
@@ -337,7 +345,10 @@ function animation(f,model,scene,camera){
   const initial=camera.position.clone()
   // An internal failure has no preferred contact side. A surface strike
   // is observed from the free side of the contact tangent plane.
-  if(normal.lengthSq()&&f.result!=='breakup'){
+  if(f.result==='entryBreakup'){
+    facing.set(1,.36,-.16).normalize().applyQuaternion(f.q)
+    if(initial.length()>.8*length)facing.copy(initial).normalize()
+  }else if(normal.lengthSq()&&f.result!=='breakup'){
     facing.projectOnPlane(normal)
     if(facing.lengthSq()<.022)facing.copy(side).projectOnPlane(normal)
     facing.normalize().addScaledVector(normal,1.17).normalize()
@@ -360,10 +371,11 @@ function animation(f,model,scene,camera){
         p.group.quaternion.copy(rotation).multiply(p.rotation)
       }
       flash(age,drift)
-      look.copy(ship.center).add(drift)
+      if(wake)look.copy(wake(camera,age,t))
+      else look.copy(ship.center).add(drift)
       view.copy(initial).lerp(facing,1-Math.exp(-age*2.06)).normalize()
         .applyAxisAngle(up,.078*age)
-      const size=.78*length+1.17*spread*t
+      const size=.78*length+1.17*spread*t+(wake?.11*length*age:0)
       const fov=54
       if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
       const distance=size/Math.tan(fov*Math.PI/360)/Math.min(1,camera.aspect)

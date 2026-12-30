@@ -62,7 +62,7 @@ await run(async({p,key,val,click,ticks,play,shot,chart,region})=>{
     await key('v')
     await play([[210,'w']])
     await shot('halo-field')
-    await play([[480,'wa'],[85,'']])
+    await play([[878,'wl'],[85,'']])
     assert.match(await val('replay'),/解体/)
     await shot('halo-breakup')
   }

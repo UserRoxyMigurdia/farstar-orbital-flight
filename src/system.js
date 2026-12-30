@@ -4,6 +4,10 @@ import {Vector3,Matrix3} from 'three'
 // JPL physical parameters and DE440 system GM. The orbital altitudes, satellite
 // missions, lighting epochs and longitudes are authored observation scenarios.
 const V=(...p)=>new Vector3(...p)
+// Gates are built once in the original 114 m-radius mesh coordinates.
+// Only the hardware scale changes. Keep survey positions and exits fixed.
+export const portalRadius=114,gateFactor=2
+export const gateDiameter=w=>2*portalRadius*w.scale
 const definitions=[
   ['mercury','水星',2440.53,2438.3,22031.868551,58.6462,.387,2280, .82,0xb6aaa0,
     [ .67,.39,.63], [ .08,.99,.04], [ .69,.53,.18], [.657,.464],[-.55,-.31,-1],
@@ -59,10 +63,10 @@ for(const [index,row] of definitions.entries()){
   const gate=V(0,0,start+335*scale)
   const exit=V(0,0,start)
   const site=id==='earth'?V(311,56,1046):V()
-  worlds[id]={id,index:index+1,name,eq,polar,day,au,height,scale,tint,sun,up,rate,radial,axis,omega,frame,mu,
+  worlds[id]={id,index:index+1,name,eq,polar,day,au,height,scale:scale*gateFactor,tint,sun,up,rate,radial,axis,omega,frame,mu,
     longitude:uv[0]-.5,satellite,code,task,hardware,record,span,standoff,gate,exit,site,distance}
 }
-worlds.hole={id:'hole',index:9,name:'黑洞',task:'引力透镜与深空回执',code:'R-17',scale:1,tint:0xffbc80}
+worlds.hole={id:'hole',index:9,name:'黑洞',task:'引力透镜与深空回执',code:'R-17',scale:gateFactor,tint:0xffbc80}
 export const routes=Object.values(worlds)
 export const planetList=routes.filter(w=>w.id!=='hole')
 // A natural satellite gives a distant size reference in each of these fields.

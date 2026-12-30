@@ -1,8 +1,13 @@
 import {Vector3} from 'three'
 import {Helm} from './helm.js'
+import {command,stopBurn,fieldThrust} from './thrust-profile.js'
+import {heavyEngine,fireJets} from './thrusters.js'
 
-export const preparation=120, countdown=10, fieldThrust=80000, reserve=28e6
-export const dry=105000, propellant=22000, exhaust=6200
+export {fieldThrust}
+export const preparation=120, countdown=10, reserve=28e6, recoveryTime=30
+const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x)
+export const {dry,exhaust}=heavyEngine,propellant=22000
+const crossRatio=.055
 const phases=[
   [20,'全员入舱','约束带与舱盖闭锁'],
   [70,'缓冲液充填','浸液舱排气 · 逐舱均压'],
@@ -10,8 +15,42 @@ const phases=[
   [120,'补偿场校准','核对首尾场差 · 主驱闭锁']
 ]
 const V=(...v)=>new Vector3(...v)
-const held=k=>k.has('KeyW')||k.has('KeyS')||k.has('KeyQ')||k.has('KeyE')||
+const held=k=>k.has('KeyW')||k.has('KeyS')||k.has('KeyA')||k.has('KeyD')||
   k.has('ControlLeft')||k.has('ControlRight')||k.has('ShiftLeft')||k.has('ShiftRight')||k.has('KeyK')||k.has('KeyU')
+
+function estimate(f,axis,velocity,mass,first){
+  const spec=f.variant??heavyEngine
+  const rating=f.cruise?fieldThrust*(axis==='z'?1:crossRatio):
+    axis==='z'?(velocity>0?spec.forward:spec.reverse):spec.lateral
+  return stopBurn(f,axis,velocity,rating*f.helm.throttle(f),mass,exhaust,first)
+}
+
+// Independent, read-only dead reckoning for the pilot's stop display.
+// Zero one ship-relative component at a time. Other components coast during
+// that burn. Hold attitude, selected thrust and target velocity constant.
+// No target tracking or autopilot commands are sent back to the controller.
+export function brakingPlan(f,relative=f.localSpeed){
+  const v=relative.clone(),drift=V(),steps=[]
+  const throttle=f.helm.throttle(f)
+  let mass=f.mass,seconds=0,required=0
+  const lateral=Math.abs(v.x)>=Math.abs(v.y)?['x','y']:['y','x']
+  for(const axis of ['z',...lateral]){
+    const speed=Math.abs(v[axis])
+    if(speed<.005){v[axis]=0;continue}
+    const positive=v[axis]>0
+    const key=axis==='z'?(positive?'W':'S'):axis==='x'?(positive?'A':'D'):(positive?'Ctrl':'Shift')
+    required+=speed
+    if(required>f.deltaV)return {steps,short:true,distance:null,seconds:null,throttle}
+    const {duration,along,spent}=estimate(f,axis,v[axis],mass,!steps.length)
+    mass-=spent
+    drift[axis]+=positive?along:-along
+    v[axis]=0
+    drift.addScaledVector(v,duration)
+    seconds+=duration
+    steps.push({key,duration})
+  }
+  return {steps,short:false,distance:drift.length(),seconds,throttle}
+}
 
 // Fictional protection: immersion limits local pressure gradients. The
 // field must accelerate the whole crew and hull, not merely the engine.
@@ -20,24 +59,52 @@ export class Titan extends Helm{
     super()
     this.elapsed=0
     this.preparing=false
+    this.recovery=0
+    this.returnLevel=0
     this.interlock=false
     this.fine=false
     this.stress=0
     this.damage=0
+    this.holds=V()
+  }
+  clear(){
+    super.clear()
+    this.holds.setScalar(0)
+  }
+  stop(f,z=f.localSpeed.z){
+    return estimate(f,'z',Math.min(0,z),f.mass,true)
   }
   get progress(){return Math.min(1,this.elapsed/preparation)}
   get remaining(){return Math.max(0,(this.elapsed<preparation?preparation:preparation+countdown)-this.elapsed)}
   get phase(){return phases.find(([end])=>this.elapsed<end)||[130,'高速倒数','松开推力键 · 等待解锁']}
+  // Reservoir and seat latch live on the ship. Cutting the drive with X,
+  // crossing a gate or re-opening the walk view cannot skip the return cycle.
+  get fluid(){
+    if(this.recovery)return this.returnLevel*smooth((this.recovery-2)/(recoveryTime-2))
+    return smooth((this.elapsed-20)/50)
+  }
+  get seal(){return this.recovery?smooth(this.recovery/2):smooth((this.elapsed-2)/13)}
+  drain(dt){
+    this.recovery=this.recovery-dt<1e-8?0:this.recovery-dt
+    if(!this.recovery)this.returnLevel=0
+  }
   disarm(f){
+    if(!this.recovery&&(f.cruise||this.fluid>0)){
+      this.returnLevel=f.cruise?1:this.fluid
+      this.recovery=recoveryTime
+    }
+    this.holds.setScalar(0)
     this.preparing=this.interlock=f.cruise=false
     this.elapsed=0
     this.pending.setScalar(0)
   }
   request(f){
+    if(f.unattended)return false
+    if(this.recovery){f.notify('缓冲液回收中　常规推进可用');return false}
     if(this.preparing||f.cruise){
       const active=f.cruise
       this.disarm(f)
-      f.notify(active?'主驱断电　保持惯性滑行':'准备中止　乘员舱复位')
+      f.notify(this.recovery?'主驱断电　回收缓冲液 00:30':active?'主驱断电　保持惯性滑行':'准备中止　乘员舱复位')
     }else{
       if(f.charge<=0){f.notify('场驱储备耗尽');return false}
       f.started=this.preparing=true
@@ -46,8 +113,18 @@ export class Titan extends Helm{
     }
     return true
   }
+  // Relative mouse input must not queue seconds of yaw on a slow hull.
+  // Reversing direction cancels unserved hand motion, never angular momentum.
+  steer(x,y,roll=0,cruise=false){
+    const request=V(y,-x,roll)
+    const cap=cruise?.009:.061
+    for(const axis of ['x','y','z']){
+      if(this.pending[axis]*request[axis]<0)this.pending[axis]=0
+    }
+    this.pending.add(request).clampScalar(-cap,cap)
+  }
   retro(f){
-    return this.throttle(f)*(f.cruise?fieldThrust:(f.variant?.reverse??810000)/((f.variant?.dry??dry)+f.fuel))
+    return this.throttle(f)*(f.cruise?fieldThrust:(f.variant?.reverse??heavyEngine.reverse)/f.mass)
   }
   throttle(f){
     return this.gain*(this.fine?(f.cruise?.01:.12):1)
@@ -58,11 +135,11 @@ export class Titan extends Helm{
   margin(f,radius){
     const v=f.localSpeed
     if(!f.cruise||v.z>=0||-v.z>f.charge)return null
-    const a=this.retro(f),t=-v.z/a
+    const {duration:t,along}=this.stop(f,v.z)
     const r=f.target.clone().sub(f.p).applyQuaternion(f.q.clone().invert())
     const across=(r.x-v.x*t)**2+(r.y-v.y*t)**2
     if(across>=radius**2||r.z>=0)return null
-    return -r.z-Math.sqrt(radius**2-across)-.5*a*t*t
+    return -r.z-Math.sqrt(radius**2-across)-along
   }
   advance(f,keys,dt){
     const k=code=>Number(keys.has(code))
@@ -73,6 +150,7 @@ export class Titan extends Helm{
         this.elapsed=preparation+countdown
         this.preparing=false
         f.cruise=true
+        this.holds.setScalar(0)
         this.interlock=held(keys)
         this.pending.setScalar(0)
         f.notify(this.interlock?'主驱闭锁　先松开推力键':'主驱就绪　手动点火')
@@ -81,29 +159,30 @@ export class Titan extends Helm{
     if(!held(keys))this.interlock=false
     this.fine=!!k('KeyZ')
     const pitch=k('ArrowUp')-k('ArrowDown')
-    const yaw=Number(keys.has('KeyA')||keys.has('ArrowLeft'))-Number(keys.has('KeyD')||keys.has('ArrowRight'))
-    const roll=k('Comma')-k('Period')
+    const yaw=k('ArrowLeft')-k('ArrowRight')
+    const roll=Number(keys.has('KeyQ')||keys.has('Comma'))-Number(keys.has('KeyE')||keys.has('Period'))
     this.orient(f,V(pitch,yaw,roll),this.fine,dt)
-    const x=k('KeyE')-k('KeyQ'),z=k('KeyS')-k('KeyW')
-    const y=Number(!!(k('ShiftLeft')||k('ShiftRight')||k('KeyU')))-Number(!!(k('ControlLeft')||k('ControlRight')||k('KeyK')))
+    // Per-axis spooling keeps a late side correction gentle even after a
+    // long forward burn. Opposed commands or a release close that valve.
+    const manual=this.interlock?0:1
+    const x=command(f,'x',manual*(k('KeyD')-k('KeyA')),dt)
+    const z=command(f,'z',manual*(k('KeyS')-k('KeyW')),dt)
+    const up=k('ShiftLeft')||k('ShiftRight')||k('KeyU')
+    const down=k('ControlLeft')||k('ControlRight')||k('KeyK')
+    const y=command(f,'y',manual*(up-down),dt)
     const gain=this.throttle(f)
     let a
     if(f.cruise){
-      const thrust=V(x*.055,y*.055,z).multiplyScalar(this.interlock?0:gain)
+      const thrust=V(x*crossRatio,y*crossRatio,z).multiplyScalar(gain)
       if(thrust.lengthSq()>1)thrust.normalize()
       const dv=Math.min(f.charge,thrust.length()*fieldThrust*dt)
       f.charge-=dv
       a=thrust.setLength(dv/dt)
       f.burn.copy(a).multiplyScalar(2.6/fieldThrust)
     }else{
-      const {lateral=312000,reverse=810000,forward=1140000,dry:base=dry}=f.variant??{}
+      const {lateral,reverse,forward}=f.variant??heavyEngine
       const force=V(x*lateral,y*lateral,z*(z>0?reverse:forward)).multiplyScalar(gain)
-      const cost=force.manhattanLength()*dt/exhaust
-      if(cost>f.fuel)force.multiplyScalar(f.fuel/cost)
-      const spent=Math.min(f.fuel,cost)
-      f.fuel-=spent
-      f.burn.copy(force).divideScalar(forward)
-      a=force.divideScalar(base+f.fuel+.5*spent)
+      a=fireJets(f,force,dt)
     }
     f.power=f.burn.length()
     this.acceleration=a.length()
@@ -114,7 +193,7 @@ export class Titan extends Helm{
     const turn=Math.hypot(angular.x,angular.y)
     const axial=Math.abs(a.z)/fieldThrust
     const shear=Math.hypot(a.x,a.y)/fieldThrust
-    this.stress=f.cruise?.54*axial+axial*(turn/.041)**2+.66*(shear/.055)**2:
+    this.stress=f.cruise?.54*axial+axial*(turn/.041)**2+.66*(shear/crossRatio)**2:
       Math.max(0,(f.spin.length()-.45)*1.5)
     this.damage=Math.min(1,Math.max(0,this.damage+dt*(this.stress>1?(this.stress-1)*.85:-.035)))
     if(this.damage>=1){

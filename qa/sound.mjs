@@ -67,6 +67,24 @@ try{
     const signal=(await radio.ctx.startRendering()).getChannelData(0)
     const peak=t=>signal.subarray(t*rate,(t+.05)*rate).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
     if(peak(.5)<.005||peak(1.5)<.005||peak(1.61)<.005||peak(.78)>.0001)throw Error('Radio envelope')
+    // Scheduling an impact in advance must leave earlier frames silent.
+    now=0
+    const entry=new Cabin()
+    entry.unlock()
+    now=.75;entry.tear(7)
+    now=1.92;entry.click(84,.48)
+    const cabin=(await entry.ctx.startRendering()).getChannelData(0)
+    const loud=t=>cabin.subarray(t*rate,(t+.07)*rate).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
+    if(loud(.4)>.0001||loud(.76)<.006||loud(1.93)<.005||loud(2.6)>.0001)throw Error('Entry damage sound envelope')
+    now=0
+    const pod=new Cabin()
+    pod.unlock()
+    now=.3;pod.latch()
+    now=1;pod.update(0,false,-1,0,false,0,0,45)
+    now=3;pod.update(0,true)
+    const fluid=(await pod.ctx.startRendering()).getChannelData(0)
+    const peakAt=t=>fluid.subarray(t*rate,(t+.2)*rate).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
+    if(peakAt(0)>.0001||peakAt(.3)<.005||peakAt(2)<.001||peakAt(6)>.0001)throw Error('Latch, pump or pause')
     return rows
   },source)
   console.log('Entry/exit are worst high-to-bass ratios in dB. Other levels are dBFS.')

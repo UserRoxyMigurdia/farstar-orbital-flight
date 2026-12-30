@@ -1,12 +1,13 @@
 import {Euler,Quaternion,Vector3} from 'three'
 import {sailMoments} from './explorers.js'
+import {engine,fireJets,keelEngine,heavyEngine} from './thrusters.js'
 import {drive,fieldAcceleration} from './cruise.js'
 import {localRate,pole} from './blackhole.js'
 
 const gains=[.001,.01,.05,.25,.5,1]
 const limit=(x,a)=>Math.max(-a,Math.min(a,x))
 const V=(...args)=>new Vector3(...args)
-const dryMass=10600,exhaust=4340
+const {exhaust}=keelEngine
 const axes=['x','y','z']
 const holeSpin=pole.clone().multiplyScalar(localRate)
 // Specific principal moments (m²) for a long spine with mass concentrated
@@ -84,8 +85,8 @@ export class Helm{
     this.pending.add(V(y,-x,roll)).clampScalar(-Math.PI,Math.PI)
   }
   retro(f){
-    if(f.explorer)return this.gain*f.explorer.reverse/(f.explorer.dry+f.fuel)
-    return this.gain*(f.cruise?fieldAcceleration:65000/(dryMass+f.fuel))
+    if(f.explorer)return this.gain*f.explorer.reverse/f.mass
+    return this.gain*(f.cruise?fieldAcceleration:keelEngine.reverse/f.mass)
   }
   orient(f,command,fine,dt){
     const frame=f.deep?holeSpin:f.world.omega
@@ -93,10 +94,16 @@ export class Helm{
     const omega=orbital.clone().add(f.spin)
     const heavy=f.heavy,slow=heavy&&f.cruise
     const ship=f.variant??f.explorer
-    const mass=(ship?.dry??(heavy?105000:dryMass))+f.fuel
+    const mass=f.mass
     const moments=f.sail?sailMoments(f.rig.spread):ship?.moments??(heavy?heavyMoments:inertia)
     const arms=ship?.arms??(heavy?heavyArms:arm)
     const authority=(ship?.jets??(heavy?heavyJets:jets)).clone().multiply(arms).divide(moments).divideScalar(mass)
+    if(f.unattended){
+      // No rate damping or RCS fuel while nobody is at the controls.
+      this.torque.setScalar(0)
+      rotate(f,this.torque,omega,frame,dt,moments)
+      return
+    }
     const limits=slow?flightRates:ship?.rates??(heavy?heavyRates:rates)
     if(slow)authority.multiplyScalar(.13)
     const inertial=f.mark==='world'||heavy&&(f.cruise||this.preparing)
@@ -129,7 +136,7 @@ export class Helm{
         if(Math.abs(w)>(slow?.097:1.5)&&w*kick[axis]>0)kick[axis]=0
       }
     }
-    const cost=kick.clone().multiply(moments).divide(arms).manhattanLength()*mass/(heavy?6200:ship?.exhaust??exhaust)
+    const cost=kick.clone().multiply(moments).divide(arms).manhattanLength()*mass/(heavy?heavyEngine.exhaust:ship?.exhaust??exhaust)
     if(cost>f.fuel)kick.multiplyScalar(f.fuel/cost)
     f.fuel=Math.max(0,f.fuel-cost)
     this.torque.copy(kick).divide(authority).divideScalar(dt)
@@ -146,19 +153,10 @@ export class Helm{
       this.acceleration=a.length()
       return a
     }
-    const ship=f.explorer
-    const mass=(ship?.dry??dryMass)+f.fuel
-    const lateral=(ship?.lateral??22000)*(boost?2:1)
-    const axial=z>0?(ship?.reverse??65000)*(boost?108/65:1):(ship?.forward??91000)*(boost?169/91:1)
+    const ship=engine(f)
+    const lateral=ship.lateral*(boost?2:1)
+    const axial=z>0?ship.reverse*(boost?108/65:1):ship.forward*(boost?169/91:1)
     const force=V(x*lateral,y*lateral,z*axial).multiplyScalar(g*(fine?.15:1))
-    const cost=force.manhattanLength()*dt/(ship?.exhaust??exhaust)
-    if(cost>f.fuel)force.multiplyScalar(f.fuel/cost)
-    const spent=Math.min(f.fuel,cost)
-    f.fuel-=spent
-    f.burn.copy(force).divideScalar(ship?.forward??91000)
-    f.power=f.burn.length()
-    force.divideScalar(mass-.5*spent)
-    this.acceleration=force.length()
-    return force.applyQuaternion(f.q)
+    return fireJets(f,force,dt).applyQuaternion(f.q)
   }
 }

@@ -1,7 +1,8 @@
 import {division} from './cruise.js'
+import {atmospheres} from './atmosphere.js'
 import {holeOrbit} from './blackhole.js'
 import {experiments} from './research.js'
-import {routes,worlds,orbitSpeed} from './system.js'
+import {routes,worlds,orbitSpeed,gateDiameter} from './system.js'
 import {solarChart,courseFacts} from './solar-nav.js'
 import {sunWorld} from './solar.js'
 import {by} from './hud.js'
@@ -110,6 +111,7 @@ export function navigation(f,world,actions){
   }
   const toggle=control('solarMode','太阳系','M','navClose')
   toggle.setAttribute('aria-label','切换太阳系航图')
+  const entry=control('entryTrial','入气试飞','E','tickMarks')
   const far=control('farTrial','远轨试飞','K','depart')
   const course=control('worldCourse','直航标记','F','depart')
   const sun=control('markSun','标记太阳','0','tickMarks')
@@ -181,6 +183,8 @@ export function navigation(f,world,actions){
     by('chartPrediction').hidden=!hole
     const playable=w.id==='saturn'&&!f.solar&&!f.started&&!f.trial&&(f.fast||low)
     by('ringTrial').hidden=!playable
+    entry.hidden=solar||!atmospheres[w.id]||(!f.inHangar&&!f.entryTrial)
+    entry.title=w.name+'大气层入射试飞 (E)'
     by('portMode').hidden=w.id!=='saturn'||here||f.solar
     by('depart').hidden=f.solar||star
     sun.hidden=!solar||star
@@ -197,8 +201,8 @@ export function navigation(f,world,actions){
         item===f.world?'当前':f.book.has(item.id)?'已记录':!f.solar&&item.id===f.destination?'已连接':f.visited.has(item.id)?'已抵达':''
     }
     const facts=(solar||f.solar)&&!hole?courseFacts(f,w):
-      hole?[['观测半径',holeOrbit.toFixed(2)+' Rs'],['中继周期','47 s'],['星门口径','228 m']]:
-      [['轨道高度',fmt(w.height)+' km'],['环绕速度',orbitSpeed(w).toFixed(2)+' km/s'],['星门口径',fmt(228*w.scale)+' m']]
+      hole?[['观测半径',holeOrbit.toFixed(2)+' Rs'],['中继周期','47 s'],['星门口径',fmt(gateDiameter(w))+' m']]:
+      [['轨道高度',fmt(w.height)+' km'],['环绕速度',orbitSpeed(w).toFixed(2)+' km/s'],['星门口径',fmt(gateDiameter(w))+' m']]
     by('navFacts').replaceChildren(...facts.map(([label,value])=>{
       const row=document.createElement('div'),number=document.createElement('b')
       number.textContent=value
@@ -300,6 +304,21 @@ export function navigation(f,world,actions){
   function markSun(){
     if(!busy&&!f.deep&&f.setCourse('sun'))actions.resume()
   }
+  async function startEntry(){
+    if(busy||entry.hidden)return
+    busy=entry.disabled=true
+    try{
+      await world.load(selected.id)
+      actions.entry(selected.id)
+    }catch(e){
+      console.error(e)
+      text('navError','行星载入失败，请重试')
+      by('navError').hidden=false
+    }finally{
+      busy=entry.disabled=false
+    }
+  }
+  entry.onclick=startEntry
   function startFar(){
     if(!busy&&!far.hidden)actions.far()
   }
@@ -322,12 +341,12 @@ export function navigation(f,world,actions){
       if(busy||f.arrival||f.result)return
       actions.pause()
       low=f.lowLink
-      if(restore!==true)solar=f.solar||f.mark==='world'
+      if(restore!==true)solar=f.solar||f.mark==='world'&&!f.entryTrial
       text('shipName',f.callsign+'　/　NAV')
       text('currentOrbit',f.solar?'日心空间':f.world.name+'轨道')
       text('navProgress','观测记录　'+f.book.count+' / 8')
       wrapper.hidden=false
-      select(restore===true&&selected?selected:solar?f.courseWorld:worlds[f.destination])
+      select(restore===true&&selected?selected:f.entryTrial&&!solar?f.world:solar?f.courseWorld:worlds[f.destination])
       by('console').focus({preventScroll:true})
       by('console').scrollTop=0
       if(!prepared){prepared=true;prepare().catch(()=>{prepared=false})}
@@ -336,6 +355,7 @@ export function navigation(f,world,actions){
       if(busy)return
       if(code==='Digit0'||code==='Numpad0')return markSun()
       if(code==='KeyU')return changePort()
+      if(code==='KeyE')return startEntry()
       if(code==='KeyK')return far.hidden?trial():startFar()
       if(code==='KeyF'||(code==='Enter'&&(f.solar||solar)))return direct()
       if(code==='KeyM')return changeMap()

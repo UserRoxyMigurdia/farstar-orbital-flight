@@ -1,3 +1,4 @@
+import {mainBurn,trimBurns} from './transfer.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3,SRGBColorSpace,NoColorSpace} from 'three'
@@ -79,12 +80,22 @@ for(const [hull] of variants){
     const f=new Flight(undefined,hull),spec=f.variant
     f.started=true
     const a=f.helm.advance(f,new Set(['KeyW']),stepSize)
-    near(a.z,-spec.forward/(spec.dry+(f.fuel+spec.fuel)*.5))
+    const opening=.18+.82*(stepSize/1.5)**2/3
+    near(a.z,-opening*spec.forward/(spec.dry+(f.fuel+spec.fuel)*.5))
     f.v.z=-12
-    near(f.stopDistance,72*(spec.dry+f.fuel)/spec.reverse)
-    run(f,12,'KeyA','KeyE','ShiftLeft')
+    const distance=f.stopDistance
+    assert.ok(distance>72*f.mass/spec.reverse)
+    let travelled=0
+    for(let i=0;f.v.z<0&&i<600;i++){
+      const v=f.v.z
+      f.v.addScaledVector(f.helm.advance(f,new Set(['KeyS']),stepSize),stepSize)
+      travelled-=(v+f.v.z)*.5*stepSize
+    }
+    assert.ok(f.v.z>=0)
+    near(travelled,distance,.001)
+    run(f,12,'ArrowLeft','KeyD','ShiftLeft')
     assert.ok(f.spin.y>0&&f.burn.x>0&&f.burn.y>0)
-    run(f,12,'ControlLeft','KeyQ')
+    run(f,12,'ControlLeft','KeyA')
     assert.ok(f.burn.x<0&&f.burn.y<0)
     assert.equal(f.selectHull('heavy'),false)
     f.impact={kind:'impact',velocity:V(0,0,-18),normal:V(0,0,1),spin:V()}
@@ -119,7 +130,7 @@ for(const [hull] of variants){
     assert.equal(instrument(f).issue,'')
     assert.equal(f.touchesStation(),false)
     f.started=true
-    run(f,245,'Space')
+    run(f,245,'Enter')
     assert.equal(f.result,'docked')
     assert.ok(f.undock())
     run(f,90,'KeyS')
@@ -137,18 +148,16 @@ for(const [hull] of variants){
     assert.ok(!f.cruise&&f.helm.preparing)
     run(f,1200)
     assert.ok(f.cruise)
-    run(f,8728,'KeyW')
+    run(f,mainBurn,'KeyW')
     const fast=f.speed
-    assert.ok(fast>5800000)
-    run(f,8728,'KeyS')
-    run(f,182,'ShiftLeft')
-    run(f,56,'ShiftLeft','KeyZ')
-    run(f,31,'KeyW','KeyZ')
-    near(f.altitude,422.68,.02)
+    assert.ok(fast>5560000)
+    run(f,mainBurn,'KeyS')
+    for(const burn of trimBurns)run(f,...burn)
+    near(f.altitude,421.29762,.02)
     assert.equal(f.result,'')
     // Face planetward but accelerate outward so surface contact cannot
     // pre-empt the slower cargo ship's overload.
-    run(f,720,'KeyS','KeyA')
+    run(f,1080,'KeyS','ArrowLeft')
     assert.equal(f.result,'breakup')
   })
 }

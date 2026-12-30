@@ -12,16 +12,41 @@
 <canvas id="world" aria-label="远星手动轨道飞行"></canvas>
 <div id="shade"></div>
 <div id="replay" hidden></div>
+<section id="walk" hidden aria-label="指挥舱漫游">
+  <header><span id="walkShip"></span><span id="walkState"></span>
+    <div id="walkMotion"><span id="walkTime"></span><span id="walkSpeed"></span></div>
+    <button id="walkView" title="切换漫游视角 (C)">第一人称</button>
+    <button id="walkBack" title="返回驾驶 (F4 / Esc)">返回驾驶</button>
+  </header>
+  <div id="walkRecovery" hidden>
+    <div><span id="returnPhase">缓冲液回收</span><strong id="returnTime"></strong></div>
+    <div id="returnTrack"><i></i></div>
+    <small>主驱断电　·　保持滑行　·　解锁后离座</small>
+  </div>
+  <div id="walkAccess"><span id="walkGuide"></span><button id="walkLadder" hidden></button></div>
+  <div id="walkPad" aria-label="步行摇杆"><i></i></div>
+  <footer>W A S D　行走　　拖动 / 方向键　环顾　　E　攀梯　　C　视角　　H　隐藏　　F4　回座</footer>
+</section>
 <div id="hud">
   <section id="pressure" hidden aria-label="乘员与结构">
     <div><span id="pressurePhase"></span><strong id="remaining"></strong></div>
     <div id="meter"><i></i></div><small id="procedure"></small>
+    <small id="pilotTip" hidden></small>
+  </section>
+  <section id="brakePanel" aria-label="手动制动参考" hidden>
+    <div class="brakeHead"><span>手动制动</span><span id="brakeBasis"></span></div>
+    <div id="brakeOrder"><strong id="brakeNext"></strong><small id="brakeHold"></small><span id="brakeTail"></span></div>
+    <div class="brakeStats">
+      <span>预计停距 <b id="brakeDistance"></b></span>
+      <span>剩余用时 <b id="brakeTime"></b></span>
+    </div>
   </section>
   <canvas id="guidance" aria-label="船首十字线、目标及速度矢量"></canvas>
   <header id="status">
     <div id="ident"><button id="shipSwap" title="天枢机库 (B)"><b id="hullId">YX-12</b></button><span id="orbitName"></span><button id="drive" title="切换常规推进与场推进 (X)" aria-pressed="false">场驱</button>
       <span id="helm"><button id="damping" title="角速度阻尼 (Y)">阻尼</button><button id="powerLimit" title="推力限制（[ 降档，] 升档，点击循环）">100%</button></span></div>
     <nav id="commands" aria-label="飞行功能">
+      <button id="deckButton" title="切断推力并离座漫游，已注液需回收 30 秒 (F4)">舱内</button>
       <button id="chartButton" title="太阳系星图与星门航线 (N)">航线</button>
       <button id="journalButton" title="调查日志与接收机 (J)">日志</button>
       <button id="forecastButton" title="黑洞星门轨道推演 (O)">推演</button>
@@ -61,7 +86,7 @@
           </div>
         </nav>
       </div>
-      <div><span>接近速率</span><b id="closure"></b><small id="closeUnit">m/s</small></div>
+      <div><span id="closeLabel">接近速率</span><b id="closure"></b><small id="closeUnit">m/s</small></div>
     </div>
     <div id="drift">
       <aside id="alignment" hidden><canvas id="scope" width="208" height="208"></canvas><span id="scopeText"></span></aside>
@@ -82,6 +107,7 @@
     <button id="hold" aria-label="飞行菜单">暂停</button>
     <button id="touchLens">长焦</button>
     <button id="touchCamera">相机</button>
+    <button id="touchLook" aria-pressed="false" hidden>转头</button>
     <div id="pad" role="group" aria-label="平移和转向">
       <button data-key="Comma" class="roll">左滚</button>
       <button data-key="KeyE" data-turn="ArrowUp" data-label="抬头">上升</button>
@@ -93,7 +119,7 @@
     </div>
     <div id="throttle" role="group" aria-label="推力控制">
       <button data-key="KeyW">推进</button><button data-key="KeyS">反推</button>
-      <button data-key="KeyZ">微调</button><button data-key="ShiftLeft">加力</button>
+      <button data-key="KeyZ">微调</button><button data-key="ShiftLeft" id="brakeKey">加力</button>
       <button data-key="Space" id="actionKey">按住采样</button>
       <button id="ringView" hidden>环面机位</button>
     </div>
@@ -192,6 +218,7 @@
   <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
     <button id="closeBtn" aria-label="关闭">×</button>
     <div id="eyebrow">ORBITAL &nbsp; / &nbsp; 07</div>
+    <button id="layout" hidden>切换到旧键位</button>
     <h1 id="panelTitle"></h1>
     <p id="brief"></p>
     <div id="archive" hidden></div>
@@ -204,20 +231,30 @@
       <div><span>角速度阻尼 / 推力减档、加档</span><span><kbd>Y</kbd><kbd>[</kbd><kbd>]</kbd></span></div>
       <div><span>土星近环港试飞</span><kbd>N 6 U K</kbd></div>
       <div><span>高速穿环 / 标记卡西尼缝</span><span><kbd>N 6 K</kbd><kbd>4</kbd></span></div>
+      <div><span>大气层入气试飞</span><span><kbd>N</kbd><kbd>2–8</kbd><kbd>E</kbd></span></div>
       <div><span>标记星门 / 卫星 / 天枢</span><span><kbd>G</kbd><kbd>T</kbd><kbd>F</kbd></span></div>
       <div><span>中继台 / 轴线 / 04</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
       <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
-      <div class="titanOnly"><span>左转 / 右转</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
+      <div class="titanOnly classicOnly"><span>左转 / 右转</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
       <div class="titanOnly"><span>下降 / 上升</span><span><kbd>Ctrl</kbd><kbd>Shift</kbd></span></div>
-      <div class="titanOnly"><span>左移 / 右移</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
+      <div class="titanOnly modernKeys"><span>左移 / 右移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
+      <div class="titanOnly modernKeys"><span>左滚 / 右滚</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
+      <div class="titanOnly modernKeys"><span>鼠标操舵 / 标记</span><span>点画面 / 左键</span></div>
+      <div class="titanOnly modernKeys"><span>环视 / 释放鼠标</span><span><kbd>Alt</kbd><kbd>Esc</kbd></span></div>
+      <div class="titanOnly classicOnly"><span>左移 / 右移</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
       <div class="titanOnly"><span>微调</span><kbd>Z</kbd></div>
       <div class="standardOnly"><span>左移 / 右移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
       <div class="standardOnly"><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
-      <div><span>转向</span><span>方向键 / 右键拖动</span></div>
-      <div><span>滚转</span><span><kbd>,</kbd><kbd>.</kbd></span></div>
+      <div><span>备用转向</span><span>方向键 / 右键拖动</span></div>
+      <div class="otherKeys"><span>滚转</span><span><kbd>,</kbd><kbd>.</kbd></span></div>
       <div class="standardOnly"><span>微调 / 加力</span><span><kbd>Z</kbd><kbd>Shift</kbd></span></div>
-      <div><span>按住采样 / 锁紧</span><kbd>Space</kbd></div>
-      <div><span>船首 / 长焦</span><span><kbd>C</kbd><kbd>L</kbd></span></div>
+      <div class="standardOnly"><span>采样 / 归零与锁紧</span><kbd>Space</kbd></div>
+      <div class="titanOnly"><span>制动表 / 天枢归零</span><kbd>Space</kbd></div>
+      <div class="titanOnly modernKeys"><span>按住采样 / 锁紧</span><span>Enter / 操舵时右键</span></div>
+      <div class="titanOnly classicOnly"><span>按住采样 / 锁紧</span><kbd>Enter</kbd></div>
+      <div><span>舱内转头 / 工作灯</span><span>按住中键 <kbd>F3</kbd></span></div>
+      <div class="titanOnly"><span>指挥舱漫游 / 返回</span><span><kbd>F4</kbd></span></div>
+      <div><span>驾驶舱 / 长焦</span><span><kbd>C</kbd><kbd>L</kbd></span></div>
       <div><span>环绕 / 缩放 / 复位</span><span>左键拖动 / 滚轮 / 双击</span></div>
       <div><span>详细遥测 / 推演参数</span><kbd>F2</kbd></div>
       <div><span>黑洞星门轨道推演</span><kbd>O</kbd></div>

@@ -1,6 +1,10 @@
+import {cabinModel} from './cabin-model.js'
 import {polarAxis} from './cruise.js'
 import {leviathan} from './leviathan.js'
 import {makeFracture} from './fracture.js'
+import {makeShedding} from './shedding.js'
+import {cloudDepth} from './entry-sky.js'
+import {entryCamera,entryEffects} from './entry-fx.js'
 import {AU,sunDirection,frameRotation} from './solar.js'
 import {kestrel} from './kestrel.js'
 import {makeRingMesh} from './ring-mesh.js'
@@ -16,7 +20,7 @@ import { Flight,up,stationFrame,earthExit } from './flight.js'
 import {relay,wreck,geometry,beam} from './survey.js'
 import {makeRelay} from './relay.js'
 import {makeDerelict} from './derelict.js'
-import {worlds} from './system.js'
+import {worlds,gateFactor} from './system.js'
 import {makeOrbiter} from './orbiters.js'
 import {gateFittings} from './gateworks.js'
 const V=(...a)=>new T.Vector3(...a)
@@ -74,7 +78,7 @@ function installation(model,radius,pixels,centerZ,inspection=false){
   rim.position.set(-.92,-1,.78)
   // Warm return from the disk (or cooler reflected Earth light) catches
   // the inner lips of the coils. Intensity falls off with distance squared.
-  const spill=model.name==='Transit'?new T.PointLight(0xffc18b,6850,390):null
+  const spill=model.name==='Transit'?new T.PointLight(0xffc18b,6850*gateFactor**2,390*gateFactor):null
   if(spill){
     spill.position.set(-29,-2,0)
     model.add(spill)
@@ -134,6 +138,8 @@ export async function createWorld(canvas,flight){
   const craft=new T.Group(),transport=spacecraft(),falcon=starship()
   const ships={transport,falcon,keel:kestrel(),heavy:leviathan()}
   const fracture=makeFracture(scene)
+  const shedding=makeShedding(scene)
+  const plasma=entryEffects(scene,compact)
   const renderIce=makeRingMesh(scene,compact)
   const station=makeStation(),gate=makeGate()
   craft.add(...Object.values(ships))
@@ -145,7 +151,7 @@ export async function createWorld(canvas,flight){
   portalCamera.lookAt(earthExit.clone().negate())
   const probeSun=new T.DirectionalLight(0xffe5c4)
   const renderStation=installation(station,462,compact?1536:3072,-stationFrame.depth+22)
-  const renderGate=installation(gate,338,compact?1024:2048,0)
+  const renderGate=installation(gate,338*gateFactor,compact?1024:2048,0)
   scene.add(craft)
   const sky=await load
   const ports=new Map()
@@ -170,8 +176,14 @@ export async function createWorld(canvas,flight){
   }
   const preview=Object.assign(new Flight(),{body:'hole',destination:'earth',preview:true,p:V()})
   const previewView={yaw:0,pitch:0,zoom:1,limb:true}
-  const defaultView=()=>({follow:false,yaw:flight.variant?.yaw??flight.explorer?.yaw??(flight.heavy?.72:flight.keel?.475:.312),pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false})
+  const defaultView=()=>({headYaw:0,headPitch:0,headLook:false,follow:false,yaw:flight.variant?.yaw??flight.explorer?.yaw??(flight.heavy?.72:flight.keel?.475:.312),pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false})
   const liveView=defaultView()
+  let cockpit
+  liveView.cabinLight=true
+  function cabinControl(x,y){
+    if(!liveView.first||liveView.headLook||liveView.optics||flight.arrival||flight.impact)return ''
+    return cockpit?.pickControl(x,y)||''
+  }
   let framing=0,prior=0,limbProgress=0
   const pick=new T.Raycaster()
   const plane=new T.Plane()
@@ -233,7 +245,7 @@ export async function createWorld(canvas,flight){
       return
     }
     nadir.copy(w.radial).add(f.p).negate()
-    const angle=Math.asin(w.eq*1000/nadir.length())
+    const angle=Math.asin(Math.min(1,w.eq*1000/nadir.length()))
     nadir.normalize()
     if(f.mark==='ring'){
       // Keep Saturn to one side and the actual ring horizon in frame.
@@ -293,10 +305,11 @@ export async function createWorld(canvas,flight){
     out.intensity=8.46*Math.pow(w.au,-.285)*day
     out.color.setHex(w.id==='earth'?0xffe5c4:0xfff4de)
   }
-  function draw(time,forecast=null,hangar=null){
+  function draw(time,forecast=null,hangar=null,walk=null){
     const projecting=forecast!==null
     const f=projecting?preview:hangar?Object.assign(Object.create(flight),{hull:hangar.hull}):flight
-    const view=projecting?previewView:hangar?{yaw:hangar.yaw,pitch:f.variant?(innerHeight>innerWidth?.055:-.185):-.11,zoom:1}:liveView
+    const view=projecting?previewView:hangar?{yaw:hangar.yaw,pitch:f.variant?(innerHeight>innerWidth?.055:-.185):-.11,zoom:1}:
+      walk||f.unattended?{...liveView,first:true,optics:false,headYaw:walk?.yaw??0,headPitch:walk?.pitch??0}:liveView
     if(projecting)time=f.orbitTime=forecast
     const elapsed=projecting?0:Math.max(0,time-prior)
     if(!projecting)prior=time
@@ -348,10 +361,11 @@ export async function createWorld(canvas,flight){
     const factor=overview?lerp(Math.max(1,1.112/camera.aspect),1,Math.max(region,vista*.59)):1
     const widen=1+(view.first?0:.316*travel-.043*spring)
     const optics=view.first&&view.optics
+    const seated=view.first&&!optics&&!f.impact
     const standard=lerp(factor*widen*Math.tan(25*Math.PI/180),watching?Math.max(.591,.53/camera.aspect):lerp(.49,giant?.265:.357,narrow),limbMix)
     const angularScale=Math.max(1,(gateCam?1.18:.94)/camera.aspect)
-    const focal=gateCam?.62*angularScale:optics?.146*Math.max(1,.88/camera.aspect):
-      lerp(standard,.549*angularScale,establishing)
+    const focal=f.air&&view.limb?.44:gateCam?.62*angularScale:optics?.146*Math.max(1,.88/camera.aspect):
+      walk?.732:seated?.606:lerp(standard,.549*angularScale,establishing)
     const fov=2*Math.atan(focal)*180/Math.PI
     view.focal=innerHeight*.5/focal
     if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -367,7 +381,8 @@ export async function createWorld(canvas,flight){
     const bank=view.first?0:.131*travel*Math.sin(1.12*t-.26)
     orbit.setFromEuler(new T.Euler(-pitch+(view.first?0:view.pitch)+floatBy*(Math.sin(.38*time)+2*spring),
       (view.first?0:view.yaw-offset)*(1-.84*framing)+floatBy*Math.sin(.29*time)+gulf*.37,bank,'YXZ'))
-    if(f.modern)camRotation.copy(f.q).multiply(orbit)
+    if(seated)orbit.setFromEuler(new T.Euler(view.headPitch,view.headYaw,0,'YXZ'))
+    if(f.modern||seated)camRotation.copy(f.q).multiply(orbit)
     else camRotation.setFromEuler(new T.Euler(f.pitch,f.yaw,view.first?f.roll:f.roll*.28,'YXZ')).multiply(orbit)
     if(limbMix>0){
       horizon(f,time)
@@ -379,15 +394,18 @@ export async function createWorld(canvas,flight){
       horizonQ.setFromEuler(new T.Euler(-.154+view.pitch,.074+view.yaw-.312,0,'YXZ'))
       camRotation.slerp(horizonQ,establishing)
     }
-    // Close-up with parallax around the 228 m aperture. The diagram
+    // Close-up with parallax around the gate aperture. The diagram
     // shows the orbital radius independently of this virtual camera.
     const phase=phaseAt(f.orbitTime)
     const az=Math.cos(phase),el=Math.sin(phase)
     if(gateCam)camRotation.setFromEuler(new T.Euler(-.04+.216*el,.075-.202*az,-.053,'YXZ'))
     camera.quaternion.copy(camRotation)
     if(gateCam){
-      const depth=803+55*az+150*el*el
-      camera.position.set(-.45*az,.044-.315*el-.071*el*el,1).multiplyScalar(depth)
+      // Leave the enlarged rim clear of the scrubber at both poles.
+      // Narrow screens need less horizontal travel at quadrature.
+      const depth=803+55*az+180*el*el
+      const swing=.26+.19*T.MathUtils.smoothstep(camera.aspect,1.18,1.6)
+      camera.position.set(-swing*az,.044-.235*el-.06*el*el,1).multiplyScalar(depth)
         .applyQuaternion(camRotation).add(gate.position)
     }
     else if(hangar){
@@ -401,6 +419,16 @@ export async function createWorld(canvas,flight){
     else camera.position.set(watching?(f.low&&!f.trial?.222:-.222)*narrow*distance*limbMix:
         (f.fast&&overview&&!view.follow&&!wide&&!f.arrival?.123*distance*narrow*(1.-limbMix):0),lerp(Math.sin(bias)*distance,10.1*view.zoom,establishing),
       lerp(Math.cos(bias)*distance,(inspect??(f.heavy?76:37))*view.zoom,establishing)).applyQuaternion(camRotation)
+    if(walk)camera.position.add(V().copy(walk.eye).applyQuaternion(f.q))
+    const cloud=cloudDepth(f.air)
+    if(f.air&&!hangar&&!projecting){
+      if(view.limb)entryCamera(f,camera,view.zoom,cloud)
+      const ring=f.shed.length?Math.exp(-5*(f.time-f.shed.at(-1).time)):0
+      const shake=.003*Math.min(f.air.load,1)+.00068*f.air.glow+.0022*ring+.0016*cloud
+      camera.rotateX(shake*(.6*Math.sin(time*42)+.4*Math.sin(time*113)))
+      camera.rotateY(shake*Math.sin(time*58))
+      camRotation.copy(camera.quaternion)
+    }
     if(!ships[f.hull])craft.add(ships[f.hull]=f.variant?prototypeShip(f.hull):scienceShip(f.hull))
     const ship=ships[f.hull]
     for(const model of Object.values(ships))model.visible=model===ship
@@ -408,10 +436,12 @@ export async function createWorld(canvas,flight){
       if(f.explorer)ship.animate(time,f.burn,f.spin,spread)
       else ship.animate(time,f.burn,f.modern?f.helm.torque:f.spin,f.cruise,f.helm.preparing,f.helm.progress)
     }
+    shedding(f,ship,camera,view.first)
     if(fracture(f,ship,camera,f.wreckTime||0)){
       craft.visible=false
       camRotation.copy(camera.quaternion)
     }
+    plasma(f,camera,view.first&&!f.impact,time,cloud)
     sky(camera,f,time)
     const mix=smoothstep(t,.35,4.24)
     const localLight=sky.reflections(camera,f)
@@ -444,6 +474,15 @@ export async function createWorld(canvas,flight){
     lamp.distance=f.variant?inspect*3.5:inspect?310:160
     lamp.intensity=gateCam||view.first?0:(inspect?inspect**2*(f.variant?(hangar?.78:3.25):1.16):f.heavy?7200:f.keel?1840:f.fast?875:555)*(watching||f.mark==='world'?1:1-limbMix)*dim
     bounce.intensity=f.solar?.11:(deep?.18:.34+.028*sun.intensity)*(f.fast?1.46:1)*dim
+    if(f.air){
+      // External camera adapts to the much brighter bow shock.
+      const gain=1-.58*f.air.glow**2
+      sun.intensity*=gain*(1-.83*cloud)
+      lamp.intensity*=gain*(1-.25*cloud)
+      bounce.intensity*=gain*(1+1.6*cloud)
+      reflected.intensity*=gain*(1-.46*cloud)
+      scene.environmentIntensity*=gain
+    }
     bounce.groundColor.setHex(deep?0xb05225:0x77adff)
     sweep.position.set(-4.8+2.8*t,4.4,(t-.018)*36)
     sweep.intensity=335*sweepPower
@@ -487,6 +526,10 @@ export async function createWorld(canvas,flight){
       renderBeacon(renderer,camera,sun,localLight,true)
       renderLost(renderer,camera,sun,localLight,true)
     }
+    if(seated){
+      cockpit??=cabinModel(compact)
+      cockpit.draw(renderer,camera,f,time,sun,localLight,view.cabinLight,walk)
+    }
     renderer.autoClear=true
     const aim=f.mark==='axis'&&geometry(f.p).inside?beam.clone().multiplyScalar(10000):f.target.clone().sub(f.p)
     target.copy(aim).sub(camera.position).applyQuaternion(camRotation.clone().invert())
@@ -494,6 +537,6 @@ export async function createWorld(canvas,flight){
     return {x:(1+screen.x)*innerWidth/2,y:(1-screen.y)*innerHeight/2,behind:target.z>=0,
       size:camera.projectionMatrix.elements[5]*innerHeight*.5/Math.max(.1,-target.z+86),raw:target}
   }
-  return {draw,view:liveView,renderer,load:sky.load,pointsAtGate,pickContact,reset(){framing=prior=limbProgress=0;Object.assign(liveView,defaultView())},
+  return {draw,cabinControl,view:liveView,renderer,load:sky.load,pointsAtGate,pickContact,reset(){framing=prior=limbProgress=0;Object.assign(liveView,defaultView())},
     reduce(){if(scale>.78){scale-=.14;resize()}}}
 }

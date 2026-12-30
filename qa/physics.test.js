@@ -45,7 +45,7 @@ test('coasting conserves specific energy in the inertial frame',()=>{
  assert.equal(m,f.fuel)
  assert.ok(f.speed>3)
 })
-test('Space is an instrument trigger and never brakes a coasting ship',()=>{
+test('Space never brakes a ship coasting with the gate selected',()=>{
  const f=launch()
  run(f,5,'KeyW')
  assert.ok(f.speed>34&&f.speed<36)
@@ -56,7 +56,7 @@ test('Space is an instrument trigger and never brakes a coasting ship',()=>{
  run(f,3,'KeyS')
  assert.ok(f.speed<21&&f.speed>18&&f.fuel<m)
 })
-test('marking any target and changing route are inert even while moving',()=>{
+test('changing targets and routes off the approach path does not apply thrust',()=>{
   for(const body of ['earth','mars','hole']){
     const subject=launch(),reference=launch()
     for(const f of [subject,reference]){
@@ -144,13 +144,13 @@ test('coasting manually through the clear aperture enters the observation orbit'
   assert.ok(f.speed>0)
 })
 test('striking the gate frame ends the flight while passing outside does not',()=>{
-  for(const radius of [125,180]){
+  for(const radius of [250,360]){
     const f=launch()
     f.p.copy(f.gate).addScaledVector(f.normal,60)
     f.p.addScaledVector(new Vector3().crossVectors(f.normal,new Vector3(0,1,0)).normalize(),radius)
     f.v.copy(f.normal).multiplyScalar(-38)
     run(f,4)
-    assert.equal(f.result,radius===125?'gateImpact':'')
+    assert.equal(f.result,radius===250?'gateImpact':'')
     assert.ok(!f.deep)
   }
 })
@@ -160,7 +160,7 @@ test('the passage builds only for a projected transit, not a flyby or a hold',()
   run(f,.05,'Space')
   assert.equal(f.field,0)
   const lateral=new Vector3().crossVectors(f.normal,new Vector3(0,1,0)).normalize()
-  f.p.addScaledVector(lateral,96)
+  f.p.addScaledVector(lateral,f.aperture-18)
   f.v.copy(f.normal).multiplyScalar(-30).addScaledVector(lateral,62)
   run(f,.05)
   assert.equal(f.field,0)

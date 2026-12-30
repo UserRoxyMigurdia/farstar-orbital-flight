@@ -2,7 +2,7 @@ import * as T from 'three'
 import {kit,glow} from './hardware.js'
 import {finish as m} from './surfaces.js'
 import {paint} from './canvas.js'
-import {outfitting,braces} from './system.js'
+import {outfitting,braces,gateDiameter} from './system.js'
 
 const pi=Math.PI,rad=pi/180,sides=[-1,1]
 const coat=m.foil.clone()
@@ -21,7 +21,7 @@ function plate(w){
     c.font='bold 166px Arial';c.fillText('0'+w.index,87,185)
     c.font='bold 108px Microsoft YaHei';c.fillText(w.name,342,156,236)
     c.font='bold 56px Arial';c.fillText('SOL   /   GATE',632,101)
-    c.font='42px Consolas';c.fillText((228*w.scale).toFixed(0)+' M   '+w.code,632,174)
+    c.font='42px Consolas';c.fillText(gateDiameter(w).toFixed(0)+' M   '+w.code,632,174)
     c.fillRect(310,38,7,178);c.fillRect(598,38,7,178)
     let seed=w.index
     for(let j=0;j<14000;j++){

@@ -2,16 +2,7 @@ import {frameRotation,sunDirection} from './solar.js'
 import * as T from 'three'
 import {harbor} from './harbor.js'
 import {worlds,isOuterPort,moonPosition} from './system.js'
-import mercury from '../assets/mercury.jpg'
-import venus from '../assets/venus.jpg'
-import mars from '../assets/mars.jpg'
-import jupiter from '../assets/jupiter.jpg'
-import saturn from '../assets/saturn.jpg'
-import uranus from '../assets/uranus.jpg'
-import neptune from '../assets/neptune.jpg'
-import rings from '../assets/rings.png'
 
-const maps={mercury,venus,mars,jupiter,saturn,uranus,neptune}
 const V=(...a)=>new T.Vector3(...a)
 const parameters=()=>({eye:V(),sun:V(),basis:new T.Matrix3(),fixedStars:new T.Matrix3(),
   figure:new T.Vector4(),moon:new T.Vector4(),phase:0})
@@ -33,21 +24,47 @@ function updateOrbit(out,w,position,time){
 
 // Keep the live and linked worlds resident; a tour must not pin seven
 // full-resolution maps in GPU memory. The offline HTML holds all sources.
-export async function preparePlanets(u,loader,renderer,limit){
-  const ring=await loader.loadAsync(rings)
+export async function preparePlanets(u,loader,renderer,limit,maps){
+  const ring=await loader.loadAsync(maps.rings)
   ring.minFilter=T.LinearMipmapLinearFilter
   ring.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
   const cache=new Map()
   for(const [name,value] of Object.entries({ringMap:ring,liveMap:null,linkMap:null,
-    livePlanet:parameters(),linkPlanet:parameters(),liveID:3,linkID:9}))u[name]={value}
-  const pending=new Map()
-  function load(id){
-    if(!isOuterPort(id)||cache.has(id))return Promise.resolve()
-    if(!pending.has(id))pending.set(id,decode(id).finally(()=>pending.delete(id)))
-    return pending.get(id)
+    livePlanet:parameters(),linkPlanet:parameters(),liveID:3,linkID:9,resolvedBody:new T.Vector2()}))u[name]={value}
+  const pending=new Map(),wanted=new Set()
+  const failed=new Set(),fallback=new Map()
+  function load(id,explicit=true){
+    if(!maps[id]||!isOuterPort(id)||cache.has(id))return Promise.resolve()
+    let task=pending.get(id)
+    if(!task){
+      task={explicit}
+      task.ready=decode(id,task).finally(()=>pending.delete(id))
+      pending.set(id,task)
+    }else if(explicit)task.explicit=true // A route or trial can adopt a prefetch.
+    return task.ready
   }
-  async function decode(id){
+  function preload(id){
+    if(!maps[id]||cache.has(id)||pending.has(id)||failed.has(id))return
+    load(id,false).catch(()=>{if(wanted.has(id))failed.add(id)})
+  }
+  // Keep the procedural surface lit even if an extreme-speed crossing
+  // wins the race with the image decoder. Never show a black sampler.
+  function texture(id){
+    if(!maps[id])return null
+    if(cache.has(id))return cache.get(id)
+    if(!fallback.has(id)){
+      const rgb=worlds[id].tint
+      const t=new T.DataTexture(Uint8Array.of(rgb>>16,rgb>>8,rgb,255),1,1)
+      t.needsUpdate=true
+      fallback.set(id,t)
+    }
+    return fallback.get(id)
+  }
+  async function decode(id,task){
     const t=await loader.loadAsync(maps[id])
+    // The pilot may have turned away or restarted while decoding. Drop the
+    // stale image before resizing or allocating any GPU memory.
+    if(!task.explicit&&!wanted.has(id)){t.dispose();return}
     if(t.image.width>limit){
       const canvas=document.createElement('canvas')
       canvas.width=limit;canvas.height=limit/2
@@ -56,25 +73,35 @@ export async function preparePlanets(u,loader,renderer,limit){
     }
     t.wrapS=T.RepeatWrapping
     t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+    try{renderer.initTexture(t)}catch(error){t.dispose();throw error}
     cache.set(id,t)
-    renderer.initTexture(t)
+    failed.delete(id)
   }
   const local=V()
-  function update(f,camera){
+  function update(f,camera,near){
     const next=f.arrival?f.body:f.destination
-    const approaching=f.mark==='world'?f.course:null
-    if(approaching&&!cache.has(approaching))load(approaching)
-    if(f.planetary&&!cache.has(f.body))load(f.body)
+    const live=near?.id||f.body
+    if(!f.preview){
+      wanted.clear()
+      wanted.add(live);wanted.add(next)
+      preload(live)
+      preload(next)
+    }
     u.liveID.value=f.world.index
     u.linkID.value=worlds[next].index
-    u.liveMap.value=cache.get(f.body)||null
-    u.linkMap.value=cache.get(next)||null
+    // Prefetching does not require a placeholder or a reflection redraw.
+    u.liveMap.value=near&&!near.blend?null:texture(live)
+    u.linkMap.value=texture(next)
+    u.resolvedBody.value.set(near?worlds[live].index:0,near?.blend||0)
     if(f.planetary)updateOrbit(u.livePlanet.value,f.world,local.copy(f.p).add(camera.position),f.orbitTime)
+    else if(near?.blend&&isOuterPort(live))updateOrbit(u.livePlanet.value,worlds[live],near.eye,f.orbitTime)
     if(isOuterPort(next))updateOrbit(u.linkPlanet.value,worlds[next],f.arrival?local:f.lowLink?harbor(f.orbitTime).exit:worlds[next].exit,f.orbitTime)
     if(f.preview)return // Keep the live flight’s loaded maps during an orbit preview.
     for(const [id,t] of cache){
-      if(id!==f.body&&id!==next&&id!==approaching){t.dispose();cache.delete(id)}
+      if(!wanted.has(id)){t.dispose();cache.delete(id)}
     }
+    for(const [id,t] of fallback)if(!wanted.has(id)||cache.has(id)){t.dispose();fallback.delete(id)}
+    for(const id of failed)if(!wanted.has(id))failed.delete(id)
   }
   return {load,update}
 }
@@ -203,6 +230,19 @@ float stripes(vec2 p){
 vec3 sampleWorld(bool remote,vec2 uv,vec2 dx,vec2 dy){
   return remote?textureGrad(linkMap,uv,dx,dy).rgb:textureGrad(liveMap,uv,dx,dy).rgb;
 }
+// Shallow bowls with a lit rim and a shadowed inner wall. The unresolved
+// craters are decorative relief. They never alter the collision radius.
+float craterRelief(vec2 p,vec2 sunlight){
+  vec2 tile=floor(p);
+  vec2 center=.5+.31*(vec2(hash(tile),hash(tile+7.17))-.5);
+  vec2 delta=fract(p)-center;
+  float radius=.076+.22*hash(tile-9.68);
+  float span=length(delta)/radius;
+  float angle=dot(delta,sunlight)/max(.0001,length(delta));
+  float wall=smoothstep(.33,.88,span)*(1.-smoothstep(.88,1.02,span));
+  float rim=smoothstep(.91,1.05,span)*(1.-smoothstep(1.05,1.31,span));
+  return .61*(rim-wall)*angle+.19*rim-.14*(1.-smoothstep(.67,.95,span));
+}
 vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,float sun,float mu){
   float id=w.figure.x;
   vec2 uv=spherical(normalize(pos));
@@ -221,6 +261,9 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,float sun,float mu){
   dx.x-=floor(dx.x+.5);dy.x-=floor(dy.x+.5);
   vec3 raw=sampleWorld(remote,uv,dx,dy);
   float value=dot(raw,vec3(.28,.57,.15));
+  // Approximate slant footprint in km. Cross-fade detail as the ground
+  // resolves, regardless of which body the pilot has marked.
+  float pixel=length(pos-w.eye)*frame.y*.00135/(w.figure.w*max(.14,mu));
   vec3 color=raw;
   if(!cloud){
     // Small relief is estimated from the local luminance gradient. It
@@ -236,6 +279,19 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,float sun,float mu){
       color=mix(color,vec3(.73,.59,.46),.22*veil);
     }
     color*=clamp(1.-detail*(1.73-.77*sun)+.19*rock,.54,1.68);
+    float closeUp=1.-smoothstep(.39,2.2,pixel);
+    if(closeUp>0.){
+      vec2 east=normalize(vec2(-pos.z,pos.x)+.000001);
+      vec2 light=vec2(dot(east,w.sun.xz),w.sun.y-pos.y*sun);
+      vec2 local=uv*vec2(1024.,512.);
+      float bowls=craterRelief(local,light);
+      float fine=1.-smoothstep(.08,.41,pixel);
+      if(fine>0.)bowls+=.65*fine*craterRelief(local*5.+4.73,light);
+      float ridges=noise(local*7.0)*.62+.38*noise(local*16.)-.5;
+      float land=pow(max(0.,1.-pos.y*pos.y),.3);
+      float rockType=id==1.?.81:.35;
+      color*=1.+closeUp*land*(rockType*bowls+.34*ridges);
+    }
   }else{
     vec2 base=uv*vec2(386.,id==2.?460.:830.);
     float band=stripes(base+vec2(t*.0028,0.))-.5;
@@ -263,6 +319,15 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,float sun,float mu){
     }
     float contrast=id==7.?.05:id==5.?.151:.096;
     color*=1.+(band+.72*thread)*contrast;
+    float closeUp=1.-smoothstep(gas?4.:1.,gas?31.:6.,pixel);
+    if(closeUp>0.){
+      vec2 filaments=uv*vec2(4096.,id==6.?12288.:7168.);
+      filaments+=vec2(7.*thread,4.*band);
+      float crest=noise(filaments)+.46*noise(filaments*2.9)-.73;
+      float detail=1.-smoothstep(gas?1.:.3,gas?8.:1.6,pixel);
+      crest+=detail*.5*(noise(filaments*7.+2.81*crest)-.5);
+      color*=1.+closeUp*contrast*(1.82*crest+.34*thread);
+    }
   }
   float day=smoothstep(cloud?-.105:-.045,.085,sun);
   float incidence=pow(max(.00001,sun),cloud?.52:.64);
@@ -318,8 +383,10 @@ vec3 solarSky(vec3 ray,Planet w,bool remote){
   vec3 ob=vec3(1.,w.figure.y,1.);
   vec3 eye=w.eye*ob,dir=rd*ob;
   float a=dot(dir,dir),b=dot(eye,dir);
-  float h=dot(eye,eye)-1.;
-  float disc=b*b-h*a;
+  // Subtract the squared impact parameter at solar distances instead of
+  // subtracting two nearly equal squared distances to the observer.
+  vec3 miss=cross(eye,dir);
+  float disc=a-dot(miss,miss);
   float impact=length(eye-dir*min(b/a,0.));
   float height=impact-1.;
   float d=1.e8;
@@ -356,10 +423,11 @@ vec3 solarSky(vec3 ray,Planet w,bool remote){
   }
   if(id!=1.&&b<0.){
     float haze=(id==2.?27.:id==4.?14.:id==5.?54.:id==6.?83.:49.)*w.figure.w;
-    float edge=exp(-abs(height)/haze);
+    float tangentFade=smoothstep(0.,.15,-b);
+    float edge=exp(-abs(height)/haze)*tangentFade;
     float day=smoothstep(-.19,.33,dot(tangent,w.sun));
     vec3 rim=id==2.?vec3(1.,.832,.51):id==4.?vec3(1.,.47,.256):id==6.?vec3(1.,.84,.6):vec3(.37,.73,1.);
-    if(height>=0.)color+=rim*exp(-height/(haze*1.8))*(.022+.45*day);
+    if(height>=0.)color+=rim*tangentFade*exp(-height/(haze*1.8))*(.022+.45*day);
     color+=rim*edge*(.044+.34*day);
     color+=vec3(1.,.74,.47)*edge*pow(max(toSunDot,0.),145.)*.49;
   }

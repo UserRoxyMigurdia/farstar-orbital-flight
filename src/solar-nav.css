@@ -50,3 +50,12 @@
   #navigator.solar #illustration{min-height:142px}
   #navProgress{display:none}
 }
+
+#entryTrial{position:absolute;left:5.5%;bottom:8%;z-index:2;color:#ffe1b0;
+ background:#090e14be;border:1px solid #d9b78380;padding:8px 13px;font-size:13px;letter-spacing:.08em}
+#entryTrial i{font:13px var(--mono);margin-left:12px}
+#entryTrial:hover,#entryTrial:focus-visible{background:#372b20;color:white;border-color:#ffe1b0}
+@media(max-width:745px),(pointer:coarse){
+  #entryTrial{padding:7px 10px;font-size:12px}
+  #entryTrial i{display:none}
+}

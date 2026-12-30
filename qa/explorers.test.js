@@ -34,7 +34,7 @@ test('a complete reef takes eight seconds, may be reversed, and changes clearanc
   const f=new Flight(undefined,'sail')
   const fuel=f.fuel
   f.p.copy(f.gate).addScaledVector(f.normal,25)
-  f.p.add(V(0,1,0).cross(f.normal).setLength(73))
+  f.p.add(V(0,1,0).cross(f.normal).setLength(f.aperture-41))
   f.v.copy(f.normal).multiplyScalar(-10)
   assert.equal(f.intercept.clear,false)
   f.toggleDrive()
