@@ -166,8 +166,11 @@ export class Helm{
       if(this.damped||tracking){
         let target=stick*limits[axis]*(fine?.07:1)
         if(tracking){
-          // Even a two-axis correction stays below full axial burn shear.
-          const rate=firing?.018:limits[axis]
+          // In a coast the computer knows the remaining angle and can
+          // brake the turn before reaching it. Allow a faster slew than
+          // hand steering, still with the same jets, inertia and fuel.
+          // Keep the full-burn shear limit on both axes under power.
+          const rate=firing?.018:f.autopilot&&axis!=='z'?Math.min(.78,limits[axis]*1.8):limits[axis]
           target=limit(slew(error[axis],rate,a,8)+(follow?.[axis]??0),rate)
         }
         else if(stick)this.pending[axis]=0

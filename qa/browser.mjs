@@ -4,7 +4,7 @@ import {chromium} from 'playwright'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
-import {codes} from './inputs.mjs'
+import {keyboardCodes as codes} from './inputs.mjs'
 import {worlds} from '../src/system.js'
 
 export const mobile=process.argv.includes('--touch')

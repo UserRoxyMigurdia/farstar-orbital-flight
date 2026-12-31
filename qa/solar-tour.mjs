@@ -2,7 +2,7 @@
 // are excluded from the movie clock. Each cut is a whole number of ticks.
 import assert from 'node:assert/strict'
 import {worlds} from '../src/system.js'
-import {codes,solar,travel} from './inputs.mjs'
+import {keyboardCodes as codes,solar,travel} from './inputs.mjs'
 
 export async function solarTour(page,fps,capture,full=true){
   const key=k=>page.keyboard.press(k)

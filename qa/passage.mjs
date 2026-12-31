@@ -8,7 +8,7 @@ await run(async({p,key,play,region})=>{
   await key('[')
   for(const [route,tape] of Object.entries(travel)){
     const dest=route.split('-')[1]
-    await key('g')
+    if(route!=='earth-hole')await key('g')
     await play(tape.slice(0,-1))
     const shots=await p.evaluate(async total=>{
       const copy=document.createElement('canvas')

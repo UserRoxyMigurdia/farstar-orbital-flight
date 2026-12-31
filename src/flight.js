@@ -1,5 +1,6 @@
+import {advanceSwitch} from './gate-switch.js'
 import {sweepSelene,linkProgress,seleneExit} from './selene.js'
-import {touchMoon,support,nearMoon} from './lunar.js'
+import {touchMoon,support,nearMoon,luna,skidHeight} from './lunar.js'
 import {earthTarget,facility,facilityMotion,facilityApproach,hitFacility} from './earthworks.js'
 import {fieldStep} from './contracts.js'
 import {rescueStep,towStep} from './rescue.js'
@@ -15,6 +16,7 @@ import {harbor,fleet} from './harbor.js'
 import {iceImpact,ringMotion,ringOrbit} from './ring-space.js'
 import {airForces,airSteps,atmospheres,prepareEntry} from './atmosphere.js'
 import {canMatch,dockThrust,supportElevator} from './docking.js'
+import {canVelocityMatch,relativeVelocity,matchRequest,stopMatch,translationInput} from './velocity-match.js'
 import {tides} from './blackhole.js'
 import {Vector3, Quaternion, Euler, Matrix4} from 'three'
 import {Logbook} from './research.js'
@@ -31,13 +33,16 @@ export const axis=V().crossVectors(up,tangent).normalize(), omega=axis.clone().m
 const initialFuel=3600
 const normAngle=v=>Math.atan2(Math.sin(v),Math.cos(v))
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x))
-export const gateCenter=V(-551,-18,584)
 // The local gate plane, including its physical collision surface.
 export const gateAxis=V(-.054,.24,1).normalize()
+// Shift the larger frame along its own plane. The original Earth return
+// lane stays inside the enlarged opening, clear of Tianshu's approach.
+const earthLane=V(-551,-18,584)
+export const gateCenter=earthLane.clone().addScaledVector(V(1,0,.054),-141)
 export const zero=V(),exitAxis=V(0,0,1)
 export {portalRadius}
 export const passageSeconds=5.8
-export const earthExit=gateCenter.clone().setLength(gateCenter.length()-225)
+export const earthExit=earthLane.clone().setLength(earthLane.length()-225)
 export const stationFrame={depth:442,roll:-.232,tilt:.421}
 // State is in the rotating frame of the station's circular reference orbit.
 // Exact central-gravity difference, centrifugal and Coriolis terms, in SI units.
@@ -88,6 +93,7 @@ export class Flight{
   constructor(book=new Logbook(),hull='keel'){this.book=book;this.hull=hull;this.reset()}
   reset(){
     this.fastPrep=false
+    this.velocityMatch=this.matchDrive=false
     this.aligning=false
     this.autopilot=null
     this.moored=null
@@ -130,6 +136,7 @@ export class Flight{
     this.seleneLink='hole'
     this.seleneNext=''
     this.seleneStart=0
+    this.gateSwitch=null
     this.visited=new Set([this.body])
     this.mark='gate'
     this.dockMode=''
@@ -169,7 +176,8 @@ export class Flight{
   get modern(){return this.keel||this.heavy||!!this.explorer}
   get tank(){return this.variant?.fuel??(this.heavy?propellant:this.explorer?.fuel??initialFuel)}
   get canMatch(){return canMatch(this)}
-  get matching(){return this.dockMode==='brake'||this.dockMode==='match'}
+  get canVelocityMatch(){return canVelocityMatch(this)}
+  get matching(){return this.velocityMatch||this.dockMode==='brake'}
   get dockMin(){return this.variant?.dock??this.explorer?.dock??(this.heavy?27:12)}
   get dockMax(){return this.dockMin+(this.heavy?19:18)}
   get clearance(){return this.sail?Math.max(23,56*(.1+.9*this.rig.spread)):this.variant?.extent??(this.heavy?28:this.explorer?.extent??11)}
@@ -186,9 +194,30 @@ export class Flight{
     return this.solar?'日心空间':this.world.name+'轨道'
   }
   get inHangar(){return this.body==='earth'&&(!this.started&&!this.trial||this.result==='docked')}
-  selectHull(hull){
-    if(!this.inHangar||!Object.hasOwn(fleet,hull))return false
+  get canSwap(){
+    return this.inHangar||!!(this.landed?.pad&&!this.autopilot&&!this.result&&!this.job&&
+      !this.helm.preparing&&!this.helm.recovery&&!this.cruise)
+  }
+  startMoon(){
+    this.reset()
+    this.started=this.extended=true
+    this.mark='selene'
+    this.parkAtYard(null,true)
+  }
+  parkAtYard(stand,launch){
+    // Attach to the rotating surface just as after touchdown. Ship height
+    // is measured from its own datum, including hovering hulls and folded rigs.
+    const {x=0,z=0,yaw=0}=stand??{}
+    this.extended=true
+    if(this.sail)this.rig=newSail(true)
+    this.landed={pad:true,launch,offset:V(x,luna.radius+skidHeight(this),z),
+      orientation:new Quaternion().setFromAxisAngle(V(0,1,0),yaw)}
+    support(this)
+  }
+  selectHull(hull,stand){
+    if(!this.canSwap||!Object.hasOwn(fleet,hull)||stand&&stand.hull!==hull)return false
     this.cancelAlign()
+    stopMatch(this)
     this.hull=hull
     this.repair()
     this.dockMode=''
@@ -200,6 +229,7 @@ export class Flight{
     this.cruise=this.extended=false
     this.burn.setScalar(0)
     this.power=0
+    if(this.landed)this.parkAtYard(stand,this.landed.launch)
     return true
   }
   get port(){
@@ -269,15 +299,7 @@ export class Flight{
     const area=ringMotion(this)
     return (this.low||Math.abs(area.height)<15000)&&area.radius>74520e3&&area.radius<136820e3
   }
-  get relative(){
-    if(this.moored&&this.mark===this.moored.id)return V()
-    if(earthTarget(this.mark))return facilityMotion(this,this.mark).relative
-    if(this.mark==='pod')return this.v.clone().sub(this.job.drift)
-    if(this.mark==='world')return targetMotion(this,this.course).relative
-    if(this.besideIce)return ringMotion(this).relative
-    if(!this.low)return this.v
-    return this.mark==='gate'?this.v.clone().sub(this.port.v):this.mark==='probe'?this.v:ringMotion(this).relative
-  }
+  get relative(){return relativeVelocity(this)}
   get closing(){return this.target.clone().sub(this.p).dot(this.relative)/Math.max(.001,this.distance)}
   get localSpeed(){return this.relative.clone().applyQuaternion(this.q.clone().invert())}
   get stopDistance(){
@@ -299,6 +321,7 @@ export class Flight{
     if(!this.heavy&&!this.landed||this.result||this.arrival||this.unattended||this.job)return false
     this.cancelAutopilot()
     this.cancelAlign()
+    stopMatch(this)
     this.unattended=true
     // Opening the hatch on the launch stand must not consume the preflight
     // hull selection. A moving orbital trial, on the other hand, coasts now.
@@ -395,16 +418,20 @@ export class Flight{
   }
   setCourse(id){
     if(this.job||this.deep||this.arrival||this.result||id==='hole'||(id!=='sun'&&!Object.hasOwn(worlds,id)))return false
-    if(this.course!==id){this.cancelAutopilot();this.cancelAlign()}
+    if(this.course!==id){this.cancelAutopilot();this.cancelAlign();stopMatch(this)}
     this.course=id
     return this.designate('world')
   }
   changedFrame(){
+    this.gateSwitch=null
     if(!this.trackingMoon)this.cancelAlign()
     this.low=this.lowLink=false
     this.field=this.link=0
     this.firstFix=this.survey.sample=null
-    if(!earthTarget(this.mark))this.mark='world'
+    if(!earthTarget(this.mark)){
+      if(this.mark!=='world')stopMatch(this)
+      this.mark='world'
+    }
     this.visited.add(this.body)
     this.destination=this.body==='earth'?'hole':'earth'
     this.notify(this.solar?'进入日心空间　N 选择行星':this.world.name+'引力区　G 标记本地星门')
@@ -427,6 +454,7 @@ export class Flight{
     if(this.mark!==mark){
       this.cancelAutopilot()
       this.cancelAlign()
+      stopMatch(this)
       this.mark=mark
       this.dockMode=''
       this.link=0
@@ -464,7 +492,7 @@ export class Flight{
     this.fastPrep=false
     this.started=this.aligning=true
     this.helm.pending.x=this.helm.pending.y=0
-    this.notify(this.mark==='moon'?'LUNA　实时跟踪月心　推力手动':'舰首对齐　推力仍需手动控制')
+    this.notify(this.velocityMatch?'舰首对齐　保持速度匹配':this.mark==='moon'?'LUNA　实时跟踪月心　推力手动':'舰首对齐　推力仍需手动控制')
     return true
   }
   steer(x,y,roll=0){
@@ -495,6 +523,8 @@ export class Flight{
     return true
   }
   cross(lunarGate=null){
+    stopMatch(this)
+    this.gateSwitch=null
     this.cancelAutopilot()
     this.cancelAlign()
     if(this.job?.index===0)this.job.speed=this.speed
@@ -564,8 +594,10 @@ export class Flight{
   advance(keys,dt=stepSize){
     if(this.result)return
     if(this.autopilot&&manualInput(keys))this.cancelAutopilot('手动接管')
+    if(this.velocityMatch&&(!this.canVelocityMatch||translationInput(this,keys)))stopMatch(this,'速度匹配解除')
     if(this.unattended)keys=noCommands
     if(this.trial&&!this.started){
+      advanceSwitch(this,dt)
       if(this.sail)reef(this,dt)
       return
     }
@@ -584,13 +616,20 @@ export class Flight{
         return
       }
     }
+    advanceSwitch(this,dt)
     const lastPort=this.low&&!this.arrival?this.port:null
     // Compare the two positions at one epoch. At the synchronous port a
     // single tick of rotation of the local frame spans hundreds of metres.
     const k=code=>keys.has(code)?1:0
     if(this.aligning&&(k('ArrowLeft')||k('ArrowRight')||k('ArrowUp')||k('ArrowDown')))this.cancelAlign()
-    const order=this.autopilot?guidance(this,dt):null
+    const order=this.autopilot?guidance(this,dt):this.velocityMatch?{accel:matchRequest(this,dt,drift)}:null
     const aim=order?.aim??(this.aligning?aimVector(this):null)
+    // Preserve the commanded axis for the YX-12 flight director before the
+    // helm transforms it to body axes. It may differ from the target sight.
+    if(this.autopilot&&this.hull==='heavy'){
+      if(aim)(this.autopilot.commandAxis??=V()).copy(aim)
+      else this.autopilot.commandAxis=null
+    }
     this.orbitTime+=dt
     if(this.seleneNext&&linkProgress(this)>=1-1e-9){
       this.seleneLink=this.seleneNext
@@ -657,7 +696,7 @@ export class Flight{
     const acceleration=this.deep?tides:drift
     const gravity=acceleration(this.p,this.v,this.world)
     if(!this.deep)gravity.add(moonGravity(this.p,this.world,this.orbitTime-dt))
-    if((!this.autopilot||this.autopilot.locking)&&(this.mark==='port'||this.dockMode))dockThrust(this,keys,dt,gravity,a)
+    if(!this.velocityMatch&&(!this.autopilot||this.autopilot.locking)&&(this.mark==='port'||this.dockMode))dockThrust(this,dt,gravity,a)
     if(this.job?.pod&&this.job.contract?.kind!=='scan'){
       const {pod,drift:velocity,wreck,wreckV}=this.job
       if(wreck){
@@ -727,8 +766,8 @@ export class Flight{
     const lead=.72
     const bound=this.aperture-this.clearance
     const hit=eta>0&&eta<lead&&delta.addScaledVector(gateSpeed,eta).addScaledVector(this.normal,z).length()<bound
-    this.field=hit?1-eta/lead:0
-    if(rho<bound&&((axial>0&&z<=0)||(axial<0&&z>=0))){
+    this.field=!this.gateSwitch&&hit?1-eta/lead:0
+    if(!this.gateSwitch&&rho<bound&&((axial>0&&z<=0)||(axial<0&&z>=0))){
       if(this.job&&(this.job.index!==0||this.transits)){
         this.result='jobLost'
         return this.finish()
@@ -796,6 +835,7 @@ export class Flight{
     else if(!this.deep&&leaveOrbit(this))this.changedFrame()
   }
   finish(){
+    stopMatch(this)
     if(this.result==='docked'&&this.autopilot)this.notify('已抵达天枢　对接锁定')
     this.cancelAutopilot()
     this.cancelAlign()

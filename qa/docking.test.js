@@ -3,6 +3,7 @@ import test from 'node:test'
 import {Flight,stepSize} from '../src/flight.js'
 import {fleet} from '../src/harbor.js'
 import {instrument} from '../src/instruments.js'
+import {startContract} from '../src/contracts.js'
 import {engine} from '../src/thrusters.js'
 import {elevatorTarget,supportElevator} from '../src/docking.js'
 import {pilot,restoreFlight,snapshot} from '../src/sim-core.js'
@@ -82,23 +83,101 @@ test('matching uses limited body jets, propellant and all three axes, without co
   assert.ok(f.matching&&f.speed<1e-6)
 })
 
-test('Space can brake early, respects the throttle and stops firing on release or target change',()=>{
-  const f=station()
-  f.p.set(24,5,490)
-  f.v.set(0,0,-12)
-  f.helm.step(-1)
-  run(f,120,'Space')
-  assert.ok(f.matching&&f.speed>6.8&&f.speed<7)
-  run(f,20)
-  assert.ok(f.power===0&&!f.matching)
-  run(f,30,'Space','KeyW')
-  assert.ok(!f.matching&&f.burn.z<0)
-  run(f,10,'Space')
-  assert.ok(f.matching&&f.burn.z>0)
-  assert.ok(f.designate('gate'))
-  const fuel=f.fuel
-  run(f,30,'Space')
-  assert.ok(!f.matching&&f.power===0&&f.fuel===fuel)
+test('One match command brakes all three axes on every ship without holding a key',()=>{
+  for(const hull of Object.keys(fleet)){
+    const f=new Flight(undefined,hull)
+    f.v.set(8,-13,-23)
+    const before=f.v.clone()
+    assert.ok(pilot(f,'match',[true]))
+    assert.ok(f.v.equals(before))
+    run(f,1)
+    assert.ok(f.velocityMatch&&f.relative.length()>20&&f.fuel<f.tank,hull)
+    run(f,120*15)
+    assert.ok(!f.result&&f.matching&&f.relative.length()<.005,hull)
+    assert.ok(f.distance>500&&f.p.x>0&&f.p.y<0&&f.p.z<1500,hull)
+    assert.ok(pilot(f,'match',[false]))
+    assert.equal(f.velocityMatch,false)
+    assert.ok(pilot(f,'match',[true]))
+    run(f,30,'KeyW')
+    assert.ok(!f.velocityMatch&&f.burn.z<0,hull)
+  }
+})
+
+test('A matching ship can lock using the interaction key on every hull',()=>{
+  for(const hull of Object.keys(fleet)){
+    const f=station(hull)
+    if(f.sail){f.rig.open=false;f.rig.spread=0}
+    f.p.set(0,0,(f.dockMin+f.dockMax)/2)
+    f.v.set(.1,.1,-.3)
+    assert.ok(pilot(f,'match',[true]))
+    run(f,120)
+    assert.ok(f.velocityMatch&&!f.link&&f.speed<.005,hull)
+    run(f,245,f.heavy?'Enter':'Space')
+    assert.equal(f.result,'docked',hull)
+    assert.equal(f.velocityMatch,false)
+  }
+})
+
+test('Velocity matching holds moving reference frames through a worker snapshot',()=>{
+  for(const mark of ['moon','qianfan','selene','shuangque','ring','pod']){
+    const f=new Flight(undefined,'heavy')
+    if(mark==='ring')f.startTrial(true)
+    else if(mark==='pod')startContract(f,{kind:'rescue',body:'earth',range:325,offset:11},{})
+    else {f.startFacility(mark);f.designate(mark)}
+    f.v.x+=2;f.v.y-=7;f.v.z+=15
+    assert.ok(pilot(f,'match',[true]))
+    run(f,30)
+    const copy=restoreFlight(new Flight(),structuredClone(snapshot(f)))
+    run(copy,120*15)
+    assert.ok(copy.velocityMatch&&copy.relative.length()<.005,mark)
+    assert.ok(copy.speed>.05,mark)
+    run(copy,120*10)
+    assert.ok(copy.relative.length()<.005&&!copy.result,mark)
+    if(mark!=='pod'){
+      copy.designate('probe')
+      assert.equal(copy.velocityMatch,false)
+    }
+  }
+})
+
+test('Matching can take over from cruise, respects the field interlock and leaves the pilot in control of heading',()=>{
+  const f=new Flight(undefined,'heavy')
+  f.designate('moon')
+  f.toggleAutopilot()
+  run(f,120*5)
+  const elapsed=f.helm.elapsed
+  assert.ok(elapsed>0)
+  assert.ok(pilot(f,'match',[true]))
+  assert.ok(!f.autopilot&&f.matchDrive&&f.helm.elapsed===elapsed)
+  run(f,120*143)
+  assert.ok(f.helm.preparing&&!f.cruise&&f.relative.length()>5000)
+  run(f,120*18)
+  assert.ok(f.cruise&&f.charge<f.capacity&&f.relative.length()<.005)
+  pilot(f,'align',[])
+  assert.ok(f.velocityMatch&&f.aligning)
+  run(f,120)
+  assert.ok(f.relative.length()<.005)
+  f.reset()
+  f.startMoon()
+  assert.ok(!pilot(f,'match',[true])&&!f.velocityMatch)
+})
+
+test('the lock action alone never requests early braking, even on a light ship',()=>{
+  for(const hull of ['heavy','keel']){
+    const f=station(hull)
+    f.p.set(24,5,490)
+    f.v.set(0,0,-12)
+    const action=f.heavy?'Enter':'Space'
+    run(f,30,action)
+    assert.ok(!f.matching&&f.power===0)
+    assert.ok(pilot(f,'match',[true]))
+    run(f,10)
+    assert.ok(f.matching&&f.burn.z>0)
+    assert.ok(f.designate('gate'))
+    const fuel=f.fuel
+    run(f,30,action)
+    assert.ok(!f.matching&&f.power===0&&f.fuel===fuel)
+  }
 })
 
 test('high drive, distant targets and nonstation operations keep inertial flight',()=>{

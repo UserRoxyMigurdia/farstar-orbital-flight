@@ -6,7 +6,7 @@ import {Vector3,Matrix3} from 'three'
 const V=(...p)=>new Vector3(...p)
 // Gates are built once in the original 114 m-radius mesh coordinates.
 // Only the hardware scale changes. Keep survey positions and exits fixed.
-export const portalRadius=114,gateFactor=2
+export const portalRadius=114,gateFactor=3.8
 export const gateDiameter=w=>2*portalRadius*w.scale
 const definitions=[
   ['mercury','水星',2440.53,2438.3,22031.868551,58.6462,.387,2280, .82,0xb6aaa0,

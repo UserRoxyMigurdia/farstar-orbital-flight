@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {lunarDust} from './regolith.js'
+import {berths} from './lunar-berths.js'
 import {stationLock,yardRovers} from './lunar-layout.js'
 
 const pi=Math.PI,both=[-1,1],V=(...p)=>new T.Vector3(...p)
@@ -427,6 +428,29 @@ function apronPaint(){
   return mat
 }
 
+function flightLine({place,box}){
+  for(const {x,z,w,d,entry} of berths){
+    place(x,z)
+    for(const s of both){
+      for(const t of both){
+        box(s*(w-3),.02,t*d,6,.025,.34,ochre)
+        box(s*(w-.17),.02,t*(d-3),.34,.025,6,ochre)
+        box(s*(w-.17),.044,t*(d-2),.12,.023,1.6,warm)
+      }
+      box(s*(w-.17),.018,0,.086,.018,2*d-12,chalk)
+      box(s*5.3,.018,d+7,.15,.015,1.86,led)
+    }
+    place(entry.x,entry.z)
+    const ahead=z+d-entry.z
+    for(let i=4;i<ahead;i+=3)for(const s of both)
+      box(.48*s,.026,i,.14,.02,1.23,ochre,0,s*.91)
+    for(const s of both){
+      box(s*2.64,.022,2.2,.31,.021,2.51,ochre)
+      box(s*2.64,.034,2.2,.107,.019,1.64,led)
+    }
+  }
+  place(0,0)
+}
 export function* apronStation(root){
   const k=kit()
   entrance(k)
@@ -435,6 +459,7 @@ export function* apronStation(root){
     rover(k,r)
     yield
   }
+  flightLine(k)
   const paint=apronPaint()
   const lamp=new T.MeshBasicMaterial({toneMapped:false})
   const parts=[]

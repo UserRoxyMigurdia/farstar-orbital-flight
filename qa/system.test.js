@@ -176,17 +176,17 @@ test('a closed window and a broken line of sight both interrupt sampling',()=>{
   assert.equal(f.book.count,0)
 })
 
-test('the 456 m Earth gate leaves 82.2 m off axis for the enlarged tower',()=>{
-  for(const offset of [82,83]){
+test('the 866.4 m Earth gate leaves 287.4 m off axis for the enlarged tower',()=>{
+  for(const offset of [287,288]){
     const f=new Flight(undefined,'tower')
-    assert.equal(f.aperture,228)
-    assert.ok(Math.abs(f.aperture-f.clearance-82.2)<1e-6)
+    assert.ok(Math.abs(f.aperture-433.2)<1e-6)
+    assert.ok(Math.abs(f.aperture-f.clearance-287.4)<1e-6)
     const lateral=new Vector3(1,0,0).projectOnPlane(f.normal).normalize()
     f.p.copy(f.gate).addScaledVector(lateral,offset).addScaledVector(f.normal,.1)
     f.v.copy(f.normal).multiplyScalar(-12)
     f.started=true
     until(f,()=>!!(f.arrival||f.result),1)
-    if(offset<82.2)assert.ok(f.arrival)
+    if(offset<287.4)assert.ok(f.arrival)
     else assert.equal(f.result,'gateImpact')
   }
 })

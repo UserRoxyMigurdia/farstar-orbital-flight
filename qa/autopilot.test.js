@@ -283,7 +283,56 @@ test('a sideways handover clears the gate and probe before docking or flying to 
   }
 })
 
-test('an off-course field burn matches a moving target before turning and stays out of the atmosphere',()=>{
+test('a high lateral handover starts slewing while the conventional jets brake clear of the station',()=>{
+  const f=heavy()
+  f.v.set(-60,0,20)
+  assert.ok(f.designate('port')&&f.toggleAutopilot())
+  const heading=f.q.clone()
+  for(let i=0;i<120;i++)f.advance(empty)
+  assert.ok(f.power>0&&f.speed>45&&f.speed<63)
+  assert.ok(f.q.angleTo(heading)>.1)
+  const resumed=restoreFlight(new Flight(),structuredClone(snapshot(f)))
+  // While arresting the drift the director must show the actual braking
+  // axis, even though the pilot has the station marked on the windshield.
+  assert.ok(resumed.autopilot.commandAxis.angleTo(f.autopilot.driftHeading)<1e-6)
+  assert.ok(resumed.autopilot.commandAxis.angleTo(aimVector(f))>.5)
+  let slowest=Infinity
+  for(let i=0;i<120*8;i++){
+    f.advance(empty)
+    resumed.advance(empty)
+    slowest=Math.min(slowest,f.speed)
+  }
+  assert.deepEqual(f.q,resumed.q)
+  assert.deepEqual(f.v,resumed.v)
+  assert.ok(slowest<.1&&!f.autopilot.holdStation&&f.helm.damage===0)
+})
+
+test('a clear field approach slews into the drift and settles without exceeding the shear budget',()=>{
+  for(const hull of ['heavy','tower','cargo','halo']){
+    const f=new Flight(undefined,hull)
+    f.p.set(11e6,8e6,3e6)
+    f.v.set(120e3,0,0)
+    f.started=f.cruise=true
+    assert.ok(f.designate('yangang')&&f.toggleAutopilot())
+    const initial=f.q.clone()
+    let settled=false,facing=false,peak=0
+    for(let i=0;i<120*20;i++){
+      f.advance(empty)
+      const angle=new Vector3(0,0,-1).applyQuaternion(f.q).angleTo(aimVector(f))
+      if(i===119){
+        const turn=initial.angleTo(f.q)
+        assert.ok(turn>.04&&turn<.2&&f.relative.length()>1e5,hull)
+      }
+      if(f.relative.length()<.11)settled=true
+      if(angle<.035)facing=true
+      peak=Math.max(peak,f.helm.stress)
+    }
+    assert.ok(f.autopilot&&settled&&facing,hull)
+    assert.ok(peak<1&&f.helm.damage===0&&f.charge<f.capacity&&f.fuel<f.tank,hull)
+  }
+})
+
+test('an off-course field burn matches a moving target promptly and stays out of the atmosphere',()=>{
   const f=heavy()
   f.p.set(11e6,8e6,3e6)
   f.v.set(60e3,10e3,-166e3)
@@ -291,7 +340,7 @@ test('an off-course field burn matches a moving target before turning and stays 
   assert.ok(f.designate('yangang')&&f.toggleAutopilot())
   f.advance(empty)
   assert.equal(f.autopilot.phase,'相对制动')
-  for(let i=0;i<120*60&&f.autopilot?.phase==='相对制动';i++)f.advance(empty)
+  for(let i=0;i<120*12&&f.autopilot?.phase==='相对制动';i++)f.advance(empty)
   assert.ok(f.relative.length()<.11)
   assert.ok(f.charge<f.capacity)
   for(let i=0;i<120*300&&f.autopilot;i++)f.advance(empty)

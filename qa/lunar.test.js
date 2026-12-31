@@ -8,12 +8,43 @@ import {createLunarYard,warmLunarYard} from '../src/lunar-yard.js'
 import {moonRadius as R,lunarRelief} from '../src/lunar-relief.js'
 import {lunarPose,lunarState,skidHeight,terrainClearance,steepGround,touchMoon} from '../src/lunar.js'
 import {ferrum,krios,saha,transfers,yardGround} from '../src/lunar-layout.js'
+import {berths,nearbyBerth} from '../src/lunar-berths.js'
+import {moonWalk} from '../src/eva-walk.js'
+import {liftSite} from '../src/eva-lift.js'
+import {fleet} from '../src/harbor.js'
 import {hitFacility} from '../src/earthworks.js'
 import {fieldThrust,preparation,countdown} from '../src/titan.js'
 import {Flight,stepSize} from '../src/flight.js'
 import {FlightClock,snapshot,restoreFlight} from '../src/sim-core.js'
 const V=(...a)=>new Vector3(...a)
 const empty=new Set()
+test('walking to a parked ship keeps the suit in place through the handover and boards all nine hulls',()=>{
+  const f=new Flight(undefined,'heavy')
+  f.startMoon()
+  for(const stand of berths){
+    const before=moonWalk(f,liftSite(f)),p=before.pose
+    function place(dx){
+      const {x,z}=stand.entry
+      const point=V(x-dx,R,z).sub(f.landed.offset).applyQuaternion(f.landed.orientation.clone().invert())
+        .applyQuaternion(p.frame.clone().invert())
+      Object.assign(p,{x:point.x,z:point.z,floor:before.ground(point.x,point.z),first:true,stage:'walk'})
+    }
+    place(7)
+    assert.equal(nearbyBerth(f,p).ready,false)
+    place(stand.site.field?.84:3.5)
+    const berth=nearbyBerth(f,p)
+    assert.ok(berth?.ready,stand.hull)
+    assert.ok(f.selectHull(stand.hull,berth))
+    const after=moonWalk(f,liftSite(f)),q=after.pose
+    assert.ok(after.beginBoarding(berth,p))
+    assert.equal(q.first,true)
+    const here=V(q.x,q.floor,q.z).applyQuaternion(q.frame).applyQuaternion(f.landed.orientation).add(f.landed.offset)
+    assert.ok(here.distanceTo(berth.point)<.01)
+    after.update(18)
+    assert.equal(q.stage,'inside')
+  }
+})
+
 test('the yard and streamed ground blend together without an orbital disk',()=>{
   assert.equal(lunarOpacity(0),1)
   assert.equal(lunarOpacity(63000),1)
@@ -142,6 +173,24 @@ test('outlying industrial sites block swept flight while the viaduct bays remain
     assert.equal(cross(x,rail,z-200,0,400)?.id,'qianfan')
     assert.equal(cross(x,rail-85,z-200,0,400),null)
     assert.equal(cross(piers[5].x,rail-85,z-200,0,400)?.id,'qianfan')
+  }
+})
+
+test('Qianfan gives each hull its own stand, an unobstructed ascent and a solid parked model',()=>{
+  assert.deepEqual(berths.map(b=>b.hull).sort(),Object.keys(fleet).sort())
+  for(const b of berths){
+    const f=new Flight()
+    f.startMoon()
+    assert.ok(f.selectHull(b.hull,b))
+    const {body,orbitTime,p,v}=f
+    assert.ok(lunarState(f).local.distanceTo(V(b.x,b.y,b.z))<.001)
+    assert.equal(hitFacility(f,p,0),null,b.hull)
+    assert.equal(hitFacility({body,orbitTime,p,v,contactRadius:.2},p,0)?.id,'qianfan',b.hull)
+    const lift=new Set([f.heavy?'ShiftLeft':'KeyE'])
+    for(let i=0;i<600;i++)f.advance(lift)
+    assert.equal(f.result,'',b.hull)
+    assert.equal(f.landed,null,b.hull)
+    assert.ok(lunarState(f).height>1,b.hull)
   }
 })
 

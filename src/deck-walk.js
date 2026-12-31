@@ -1,4 +1,6 @@
 import {layoutOf,stepDeck} from './deck-layout.js'
+import {nearbyBerth} from './lunar-berths.js'
+import {fleet} from './harbor.js'
 import {moonWalk} from './eva-walk.js'
 import {liftSite} from './eva-lift.js'
 import {Vector3,MathUtils} from 'three'
@@ -223,8 +225,9 @@ export function walker(hull='heavy'){
   return {pose,layout,held,reset,clear,look,stick,update,climb,ladderDistance}
 }
 
-export function deckWalk(close,audio,flight,pauseEVA){
+export function deckWalk(close,audio,flight,pauseEVA,changeShip){
   const by=id=>document.getElementById(id)
+  const touch=matchMedia('(pointer:coarse)').matches
   let cabin=walker()
   let w=cabin,requestEVA=false,returnDeck=false
   const ui=by('walk'),pad=by('walkPad'),knob=pad.firstElementChild
@@ -277,6 +280,23 @@ export function deckWalk(close,audio,flight,pauseEVA){
   function ascend(){
     if(waiting)return
     if(w.pose.outside){
+      const previous=w.pose,berth=flight.canSwap&&nearbyBerth(flight,previous)
+      if(berth&&!berth.ready){
+        previous.yaw=berth.aim
+        previous.pitch=-.17
+        return
+      }
+      if(berth&&changeShip(berth)){
+        clear()
+        cabin=walker(flight.hull)
+        w=moonWalk(flight,liftSite(flight))
+        returnDeck=false
+        w.beginBoarding(berth,previous)
+        by('walkRun').setAttribute('aria-pressed','false')
+        camera()
+        audio.latch()
+        return
+      }
       if(w.board())audio.latch()
       return
     }
@@ -436,6 +456,24 @@ export function deckWalk(close,audio,flight,pauseEVA){
         field?'反重力上行':'气闸回收')
     write(by('walkTime'),'MET '+time)
     write(by('walkSpeed'),walking?Math.hypot(p.vx,p.vz,p.vy).toFixed(1)+' m/s':Math.max(0,p.height-p.base).toFixed(1)+' m')
+    const berth=flight.canSwap&&nearbyBerth(flight,p)
+    if(berth){
+      const craft=fleet[berth.hull]
+      if(!berth.ready){
+        ladder.hidden=true
+        guide.hidden=false
+        write(back,'朝向入口')
+        back.title='朝向'+craft.name+'入口 (E)'
+        write(guide,craft.name+(berth.site.field?'　进入光圈':'　走到升降台外侧'))
+        return
+      }
+      ladder.hidden=false
+      guide.hidden=true
+      write(back,'登舰')
+      back.title='登上'+craft.name+' (E)'
+      write(ladder,(touch?'':'E　')+'换乘 '+craft.name+'　/　'+craft.id)
+      return
+    }
     write(back,p.canBoard?'返回飞船':field?'朝向光圈':'朝向气闸')
     back.title=field?(p.canBoard?'反重力回舱 (E)':'转向地面光圈 (E)'):(p.canBoard?'登台返回 (E)':'转向升降台 (E)')
     ladder.hidden=!p.canBoard

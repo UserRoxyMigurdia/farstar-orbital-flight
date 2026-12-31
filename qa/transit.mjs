@@ -8,7 +8,7 @@ await run(async({p,mark,ticks,play,shot,region,val,key})=>{
   await key('c')
   await key('[')
   for(const [name,tape] of Object.entries(travel)){
-    await mark('gate')
+    if(!(await val('reference')).includes('星门'))await mark('gate')
     await play(tape.slice(0,-1))
     const speed=+await val('velocity')
     const left=tape.at(-1)[0]

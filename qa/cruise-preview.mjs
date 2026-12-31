@@ -1,7 +1,7 @@
 // Capture a real gate crossing and manual burn from ordinary keyboard inputs.
 // Only the film is sped up (four rendered frames per encoded frame).
 import {runLegacy as run} from './browser.mjs'
-import {travel,codes} from './inputs.mjs'
+import {travel,keyboardCodes as codes} from './inputs.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdirSync} from 'node:fs'

@@ -4,7 +4,6 @@ import {canFastPrep,cruiseRates} from './sim-core.js'
 import {iceWarning} from './ring-space.js'
 import {approachRadius,lockOffset,matchTolerance,stopDepth} from './docking.js'
 import {AU} from './solar.js'
-import {brakingPlan} from './titan.js'
 import {ringState,inGap} from './cruise.js'
 import {holeOrbit,beta,phaseLabel} from './blackhole.js'
 import {instrument,sight} from './instruments.js'
@@ -160,7 +159,8 @@ export function setupHud(f,world){
     c.clearRect(0,0,w,h)
     const {view}=world
     if(f.arrival||view.headLook)return
-    if(detailed)tape()
+    const whale=view.first&&!view.optics&&f.hull==='heavy'
+    if(detailed||whale&&!f.helm.finalSeconds&&by('event').hidden)tape()
     if(view.limb&&f.mark!=='moon')return
     const seated=view.first&&!view.optics
     c.save()
@@ -180,11 +180,14 @@ export function setupHud(f,world){
       strokeSight()
     }
     if(view.first){
-      c.strokeStyle=dim
+      c.strokeStyle=whale?'rgba(175,226,219,.84)':dim
       c.beginPath()
       for(let j=0;j<4;j++){
         const reach=Math.max(31,Math.min(focal*(detailed?.142:.094),j%2===0?cx-22:cy-88))
-        c.moveTo(11,0);c.lineTo(reach,0)
+        c.moveTo(whale?17:11,0);c.lineTo(reach,0)
+        if(whale){
+          c.moveTo(reach+5,-4);c.lineTo(reach+5,4)
+        }
         for(let i=1;i<=7;i++){
           const offset=focal*Math.tan(i*Math.PI/180),tick=i===5?7:3
           if(offset>reach)break
@@ -274,27 +277,6 @@ export function setupHud(f,world){
     ctx.fillStyle=ink;ctx.fill()
     label('scopeText',port?'对接轴':'天线轴')
   }
-  const directions={A:'左移',D:'右移',W:'前推',S:'反推',Ctrl:'下降',Shift:'上升'}
-  function brakeDisplay(velocity){
-    const panel=by('brakePanel'),plan=brakingPlan(f,velocity)
-    const time=t=>t<.01&&t>0?'<0.01 s':t>=3600?duration(t):t.toFixed(t>=100?1:2)+' s'
-    const first=plan.steps[0],classic=document.body.classList.contains('classic')
-    const key=k=>coarse?'':((classic?{A:'Q',D:'E'}[k]:null)||k)+' '
-    const warn=f.helm.interlock?'松开推力键解锁':plan.short?'制动余量不足':
-      f.cruise&&Math.hypot(f.spin.x,f.spin.y)>.027?'先稳住船头':
-      first?.duration<.15&&!f.helm.fine?(coarse?'按住微调':'按住 Z 微调'):
-      first?.duration<.15&&f.helm.index>0?(coarse?'降低推力档':'按 [ 降低推力档'):''
-    panel.classList.toggle('caution',!!warn)
-    const ref=earthTarget(f.mark)?.name??(f.mark==='world'?'目标':f.besideIce?'环冰':f.low&&f.mark==='gate'?'星门':'本地')
-    label('brakeBasis',warn||ref+'相对速度　·　'+Number((plan.throttle*100).toPrecision(4))+'%')
-    label('brakeDistance',plan.short?'—':range(plan.distance).join(' '))
-    label('brakeTime',plan.short?'—':time(plan.seconds))
-    label('brakeNext',!first?(plan.short?'当前推力储备无法停下':'相对静止　·　松开推力'):key(first.key)+directions[first.key])
-    label('brakeHold',first?time(first.duration):'')
-    by('brakeStrip').firstElementChild.style.transform='scaleX('+Math.min(1,(first?.duration??0)/4)+')'
-    if(!detailed)label('brakeBasis',warn||(!first?'已减速':first.duration>1?'保持按住':'准备松手'))
-    label('brakeTail',plan.steps.slice(1).map(({key:k})=>'→ '+key(k)+directions[k]).join(' '))
-  }
   function pressure(){
     const h=f.helm,box=by('pressure')
     const initial=!f.started&&!f.trial
@@ -371,16 +353,26 @@ export function setupHud(f,world){
     const view=world.view
     const seated=view.first&&!view.optics
     root.classList.toggle('cabin',seated)
+    root.classList.toggle('whale',seated&&f.hull==='heavy')
     root.classList.toggle('glance',view.headLook)
     root.classList.toggle('aimGate',mark==='gate')
     by('touchLook').hidden=!seated||!!f.arrival
     const angle=v=>(v*deg>=.05?'+':'')+(Math.abs(v*deg)<.05?'0.0':(v*deg).toFixed(1))+'°'
     const near=!!a&&(f.distance<Math.max(150,a.max*2)||axis)
     const actionHeld=keys.has(f.heavy?'Enter':'Space')
-    const assisted=f.canMatch,matched=assisted&&f.matching&&f.speed<matchTolerance
-    const braking=f.heavy&&!assisted&&keys.has('Space')&&!f.arrival&&!f.result
-    by('brakePanel').hidden=!braking
-    if(braking)brakeDisplay(velocity)
+    const assisted=f.canMatch,matching=!!f.velocityMatch
+    const matched=f.matching&&velocity.length()<matchTolerance
+    const matchText=matching?matched?'保持':'制动':'归零'
+    const matchButton=by('matchSpeed')
+    matchButton.disabled=!matching&&!f.canVelocityMatch
+    matchButton.title=matching?'解除自动匹配（空格）':'自动匹配目标速度（空格）'
+    matchButton.setAttribute('aria-pressed',String(matching))
+    if(matchButton.firstElementChild.textContent!==matchText)matchButton.firstElementChild.textContent=matchText
+    by('boostKey').hidden=f.heavy
+    by('brakeKey').hidden=!f.heavy
+    by('brakeKey').disabled=matchButton.disabled
+    by('brakeKey').setAttribute('aria-pressed',String(matching))
+    label('brakeKey',matching?'解除':'归零')
     const aiming=view.first||actionHeld
     const showAxes=detailed||near||(view.first&&f.speed>.005)
     by('axes').hidden=!showAxes
@@ -396,7 +388,7 @@ export function setupHud(f,world){
     const swift=relative>=1000
     label('velocityRef',site?'相对'+site.name:direct?'相对目标':beside?'相对环冰':mark==='port'?'相对天枢':'相对速度')
     by('damping').hidden=!f.modern
-    label('powerLimit',f.autopilot?'自动':f.helm.gain*100+'%')
+    label('powerLimit',f.autopilot||f.velocityMatch?'自动':f.helm.gain*100+'%')
     if(f.modern){
       label('damping',f.helm.damped?'阻尼':'自由')
       by('damping').setAttribute('aria-pressed',String(f.helm.damped))
@@ -406,7 +398,8 @@ export function setupHud(f,world){
     const speedUnit=swift?'km/s':'m/s'
     const speed=v=>signed(v/(swift?1000:1))
     label('hullId',f.callsign)
-    by('shipSwap').disabled=!f.inHangar
+    by('shipSwap').disabled=!f.canSwap
+    by('shipSwap').title=f.landed?.pad?'千帆停机坪换舰':'天枢机库 (B)'
     by('drive').hidden=!f.sail&&(!f.fast||f.deep)
     by('drive').setAttribute('aria-pressed',String(f.cruise||!!f.helm.preparing))
     by('drive').title=f.helm.recovery?'缓冲液回收中，暂不能启动主驱':f.heavy?(f.cruise?'关闭主驱 (X)':f.helm.preparing?'中止准备 (X)':'启动全员抗压准备 (X)'):'切换常规推进与场推进 (X)'
@@ -439,6 +432,7 @@ export function setupHud(f,world){
     const eva=by('evaButton')
     eva.hidden=!f.landed||!!f.job||!!f.autopilot
     if(!eva.hidden){
+      eva.title=f.landed.pad?'出舱后走到其他飞船的升降台或光圈，按 E 换乘':'月面出舱 (B)'
       const action=f.variant?.hover?'反重力出舱 ':'月面出舱 '
       if(eva.firstChild.textContent!==action)eva.firstChild.textContent=action
     }
@@ -476,8 +470,7 @@ export function setupHud(f,world){
     if(f.job)by('actionKey').hidden=mark!=='pod'
     const reeling=mark==='pod'&&f.job?.phase===2
     const action=work==='scan'?'按住接收':!reeling?'按住投索':f.job.cradle?'锁紧中':f.job.released?'快收':'请松手'
-    label('actionKey',mark==='pod'?action:mark==='port'?(assisted&&!f.heavy?'归零 / 锁紧':'按住锁紧'):'按住采样')
-    label('brakeKey',f.heavy?(assisted?'归零':'制动表'):'加力')
+    label('actionKey',mark==='pod'?action:mark==='port'?'按住锁紧':'按住采样')
     const progress=Math.min(100,Math.floor(f.link*100))
     let title='',state='',info='',warn=predictedHazard(f)
     if(f.job){
@@ -568,23 +561,23 @@ export function setupHud(f,world){
       }else if(!a.issue){
         const action=port?'锁紧':a.voice?'接收':g?'跨发射点监听':'采样'
         const how=g&&!a.voice?'':a.seconds+' s'
-        state=f.link>0?action+'　'+progress+' %　'+how:(coarse?'按住'+(port?'锁紧':'采样')+'　':(f.heavy?'按住 Enter　':'按住空格　')+action+'　')+how
+        state=f.link>0?action+'　'+progress+' %　'+how:(coarse?'按住'+(port?'锁紧':'采样')+'　':'按住 Enter　'+action+'　')+how
         if(g&&!a.voice&&actionHeld&&!s.sample)state='等待下次发射　保持按下'
       }else if(!assisted&&!warn&&(actionHeld||axis||f.distance<=a.max+10))warn=a.issue
       if(assisted){
         const offset='轴偏 '+a.r.toFixed(1)+' / '+lockOffset+' m'
-        const early=coarse?'按住归零':'按住空格提前归零'
+        const early=coarse?'点归零':'空格提前归零'
         info=a.min+'–'+a.max+' m　'+offset
         if(f.matching&&!matched)state='自动制动　相对速度归零中'
         else if(matched){
           if(a.issue)state='已归零　'+(a.issue==='进入量程'?'继续靠近':a.issue)
           else info='已归零　'+offset
-        }else if(keys.has('Space')&&f.power>0)state='松开推力键后归零'
-        else if(f.distance<=a.max+10&&a.issue)state=a.issue==='降低相对速度'?'松开推力键后归零':a.issue
+        }
+        else if(f.distance<=a.max+10&&a.issue)state=a.issue==='降低相对速度'?early:a.issue
         else if(f.dockMode==='lateral')state='横漂抑制　近站自动归零'
         else if(a.issue)state=f.power>0?'松开推力键　近站自动归零':'近站自动归零　'+early
       }else if(port&&f.distance<=approachRadius&&(f.cruise||f.helm.preparing)){
-        info=coarse?'切回常规推进以启用归零':'X 切回常规推进以启用归零'
+        info=coarse?'点归零匹配速度':'空格匹配速度　X 切回常规推进'
       }
     }
     if(mark==='port'&&!f.autopilot&&!f.link&&!f.landed&&!f.air&&!f.moored&&!f.job&&!f.matching){
@@ -646,6 +639,11 @@ export function setupHud(f,world){
     }
     const working=lunar||air||direct||!!site||ringAim||near||detailed||aiming||assisted||mark==='port'&&f.distance<=approachRadius
     if(mark!=='gate'&&!working){state='';info=''}
+    if(matching&&!f.link&&!f.air&&!f.landed&&!f.moored&&!f.job){
+      const status=f.matchDrive&&!f.cruise?'匹配等待　·　抗压准备':matched?'相对静止　·　自动保持':'正在匹配相对速度'
+      if(!matched||!a||a.issue)state=status
+      if(!info||!matched)info=coarse?'再点解除':'空格解除'
+    }
     const bearing=direction(dir)
     label('scienceName',air?title+'　'+(air.descent>=0?'下降':'爬升')+' '+(Math.abs(air.descent)/1000).toFixed(2)+' km/s':(title?title+'　':'')+bearing)
     by('scienceName').hidden=!!entering||!!site&&!detailed&&!view.first||!working||direct&&coarse&&!detailed&&!view.first||(ringAim&&!detailed&&!view.first)

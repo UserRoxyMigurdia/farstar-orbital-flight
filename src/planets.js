@@ -1,3 +1,4 @@
+import {primaryAddress,primaryLow} from './gate-switch.js'
 import {seleneExit} from './selene.js'
 import {frameRotation,sunDirection} from './solar.js'
 import * as T from 'three'
@@ -80,12 +81,13 @@ export async function preparePlanets(u,loader,renderer,limit,maps){
   }
   const local=V()
   function update(f,camera,near,lunarAddress){
-    const next=lunarAddress??(f.arrival?f.body:f.destination)
+    const next=lunarAddress??(f.arrival?f.body:primaryAddress(f))
     const live=near?.id||f.body
     if(!f.preview){
       wanted.clear()
       wanted.add(live);wanted.add(next)
       if(lunarAddress&&f.seleneNext)wanted.add(f.seleneNext)
+      if(f.gateSwitch)wanted.add(f.destination)
       preload(live)
       preload(next)
     }
@@ -99,7 +101,7 @@ export async function preparePlanets(u,loader,renderer,limit,maps){
     else if(near?.blend&&isOuterPort(live))updateOrbit(u.livePlanet.value,worlds[live],near.eye,f.orbitTime)
     if(isOuterPort(next)){
       const dest=worlds[next]
-      const entry=f.arrival?local:lunarAddress?seleneExit(dest,f.clearance):f.lowLink?harbor(f.orbitTime).exit:dest.exit
+      const entry=f.arrival?local:lunarAddress?seleneExit(dest,f.clearance):primaryLow(f)?harbor(f.orbitTime).exit:dest.exit
       updateOrbit(u.linkPlanet.value,dest,entry,f.orbitTime)
     }
     if(f.preview)return // Keep the live flight’s loaded maps during an orbit preview.

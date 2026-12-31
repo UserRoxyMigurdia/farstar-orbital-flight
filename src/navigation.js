@@ -1,3 +1,4 @@
+import {switchPrimary} from './gate-switch.js'
 import selenePlate from '../assets/selene.webp'
 import moonTexture from '../assets/moon.jpg'
 import {earthTarget,earthTargets,facilityMotion,facilityVisible} from './earthworks.js'
@@ -484,8 +485,8 @@ export function navigation(f,world,actions){
     text('depart','正在连接…')
     try{
       await world.load(w.id)
-      if(!f.setRoute(w.id,low))throw Error('route locked')
-      resumeMarked(w.name+'星门已连接','自动穿门')
+      if(!switchPrimary(f,w.id,low))throw Error('route locked')
+      resumeMarked(w.name+(f.gateSwitch?'　通道切换中':'星门已连接'),'自动穿门')
     }catch(e){
       console.error(e)
       text('navError','连接失败，请重选目标。')

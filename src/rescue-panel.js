@@ -38,7 +38,7 @@ export function directions(f,touch){
   const j=f.job,v=f.localSpeed
   const push=touch?'推进':'W',brake=touch?'反推':'S'
   const up=touch?'上升':f.heavy?'Shift':'E',down=touch?'下降':f.heavy?'Ctrl':'Q'
-  const capture=touch?'投索':f.heavy?'Enter':'空格'
+  const capture=touch?'投索':'Enter'
   const stop=v.z>0?push:brake
   const slow=limit=>Math.hypot(v.x,v.y)>limit&&Math.abs(v.z)<limit?
     '用侧推和升降抵消漂移':'按住 '+stop+'　降到 '+limit+' m/s 以内'

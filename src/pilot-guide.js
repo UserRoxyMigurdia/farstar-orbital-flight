@@ -1,4 +1,5 @@
 import {facility,facilityVisible} from './earthworks.js'
+import {matchTolerance} from './docking.js'
 import {canFastPrep} from './sim-core.js'
 
 export function advice(f,a){
@@ -16,14 +17,15 @@ export function advice(f,a){
   if(f.helm.preparing)return f.fastPrep?cue('8','正在快进','再次按下恢复实时'):
     canFastPrep(f)?cue('8','抗压准备中','可以快进到倒计时'):cue('','等待解锁','松开推力键，保持航向')
   if(f.helm.interlock)return cue('','松开操纵键','主驱已闭锁',true)
+  if(f.velocityMatch)return cue('空格',f.relative.length()<matchTolerance?'保持相对静止':'自动匹配速度','再按一次解除，手动推力可接管')
   if(f.mark==='moon')return f.aligning?cue('0','Luna · 跟踪月心','推力手动，解除跟踪可自主转向'):cue('0','对齐月心',f.variant?.hover?'9 自动巡航至千帆上空悬停':'9 自动巡航至千帆船厂着陆')
   const site=facility(f.mark)
   if(site){
     if(e.entry||e.surface||!facilityVisible(f,site.id))return cue('','航线被遮挡','先绕开行星，再接近'+site.name,true)
     if(f.closing>1&&f.distance-site.span/2<=Math.max(f.stopDistance,8*f.closing))
-      return cue('','接近'+site.name,'手动制动，侧移避开结构',true)
+      return cue('空格','接近'+site.name,'匹配目标速度，留出制动距离',true)
     if(!f.aligning)return cue('0','对齐'+site.name,'跟踪目标朝向，推力由你控制')
-    return cue('','跟踪'+site.name,'检查横漂，接近前手动反推')
+    return cue('空格','跟踪'+site.name,'按一次自动匹配相对速度')
   }
   const far=f.far&&f.course==='earth'&&a.height>1e7
   if(far&&!f.cruise)return cue('X','启动抗压准备','等主驱上线再向地球推进')

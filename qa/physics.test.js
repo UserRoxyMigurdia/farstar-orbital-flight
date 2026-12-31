@@ -191,13 +191,13 @@ test('coasting manually through the clear aperture enters the observation orbit'
   assert.ok(f.speed>0)
 })
 test('striking the gate frame ends the flight while passing outside does not',()=>{
-  for(const radius of [250,360]){
+  for(const radius of [125,180]){
     const f=launch()
     f.p.copy(f.gate).addScaledVector(f.normal,60)
-    f.p.addScaledVector(new Vector3().crossVectors(f.normal,new Vector3(0,1,0)).normalize(),radius)
+    f.p.addScaledVector(new Vector3().crossVectors(f.normal,new Vector3(0,1,0)).normalize(),radius*f.world.scale)
     f.v.copy(f.normal).multiplyScalar(-38)
     run(f,4)
-    assert.equal(f.result,radius===250?'gateImpact':'')
+    assert.equal(f.result,radius===125?'gateImpact':'')
     assert.ok(!f.deep)
   }
 })

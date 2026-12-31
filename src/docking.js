@@ -56,7 +56,7 @@ export function stopDepth(f){
 // The pilot always owns attitude and has immediate priority on translation.
 // Cancel velocity, never positional error. A ship that misses the corridor
 // must still be translated back by hand. Stop using jets on target change.
-export function dockThrust(f,keys,dt,gravity,a){
+export function dockThrust(f,dt,gravity,a){
   const braking=f.dockMode==='brake'
   f.dockMode=''
   if(!canMatch(f)||f.power>0||!f.fuel)return
@@ -73,7 +73,6 @@ export function dockThrust(f,keys,dt,gravity,a){
       f.dockMode='lateral'
     }
   }
-  if(keys.has('Space')&&!f.matching)f.dockMode='match'
   if(!f.dockMode)return
 
   // Pay for every correction, including station keeping. Account for the

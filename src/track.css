@@ -23,7 +23,6 @@
 #thrustStrip i{width:100%;height:100%;display:block;background:repeating-linear-gradient(to right,#a7d9d3 0 8px,transparent 8px 10px);transform-origin:0 0}
 #trackEngine.caution+#thrustStrip i{background-color:var(--warn)}
 #hud:has(#trackPanel:not([hidden])) #objective{display:none}
-#hud:has(#brakePanel:not([hidden])) #flightPlot{height:96px;object-fit:contain}
 @media(max-height:725px),(max-width:960px){
   #trackPanel{width:275px;font-size:11px;padding:8px 10px;top:calc(var(--top) + 43px)}
   #flightPlot{height:115px;object-fit:contain}
@@ -48,7 +47,6 @@
   #hud #orbitName{display:none}
 }
 @media(max-height:620px){
-  #hud:has(#brakePanel:not([hidden])) #trackPanel{display:none}
   #flightPlot{height:84px}
   #trackPanel{top:calc(var(--top) + 44px)}
 }
@@ -63,7 +61,6 @@
 #trackTrim{color:var(--trace)}
 #trackPanel #trackBurn,#trackPanel #trackFix{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:740px),(pointer:coarse),(max-height:680px){
-  #hud:has(#brakePanel:not([hidden])) #trackPanel{display:none}
 }
 @media(max-width:550px){
   #hud:has(#trackPanel:not([hidden])) #event{top:48px;max-width:50vw;left:var(--edge);transform:none;font-size:10px}
@@ -78,8 +75,7 @@
   #hud #commands{gap:5px}
 }
 
-#hud:not(.detailed) #trackPanel>:not(#pilotGuide),#hud.detailed #pilotGuide,
-#hud:not(.detailed) #brakePanel :is(.brakeStats,#brakeHold,#brakeTail),#hud.detailed #brakeStrip{display:none}
+#hud:not(.detailed) #trackPanel>:not(#pilotGuide),#hud.detailed #pilotGuide{display:none}
 #pilotGuide{--cue:#a8e0d2;font:14px/1.5 "Microsoft YaHei UI",sans-serif}
 #pilotGuide.risk{--cue:#ffb289}
 #pilotGuide header{display:flex;justify-content:space-between;color:#d2e3ea;font-size:12px;letter-spacing:.12em}
@@ -89,9 +85,8 @@
 #trackPanel #pilotAction{color:var(--cue);font-size:15px}
 #pilotTipText{display:block;color:#c5d4d9;font-size:12px}
 #pilotGuide>div{display:flow-root}
-#pilotMeter,#brakeStrip{height:4px;margin-top:10px;background-color:#93abbe3d}
-#pilotMeter i,#brakeStrip i{display:block;height:100%;transform-origin:left;background:var(--cue,#e6b380)}
-#hud:not(.detailed) #brakeOrder{margin-bottom:4px}
+#pilotMeter{height:4px;margin-top:10px;background-color:#93abbe3d}
+#pilotMeter i{display:block;height:100%;transform-origin:left;background:var(--cue,#e6b380)}
 @media(max-height:570px){
   #routeView{height:68px;object-fit:contain;margin-block:3px}
   #pilotGuide header{display:none}

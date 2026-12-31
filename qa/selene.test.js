@@ -4,6 +4,7 @@ import {Vector3} from 'three'
 import {Flight,stepSize} from '../src/flight.js'
 import {gateSite,seleneState,seleneNear,tuneGate,sweepSelene,linkProgress,remoteAddress} from '../src/selene.js'
 import {seleneOpening} from '../src/lunar-gate-glsl.js'
+import {primaryPhase,primaryAddress,primaryLow,switchPrimary} from '../src/gate-switch.js'
 import {gateSignal} from '../src/gate-console.js'
 import {reflectionClock} from '../src/gate-light.js'
 import {restoreFlight,snapshot} from '../src/sim-core.js'
@@ -36,6 +37,54 @@ test('primary transponder follows actual gate distance and suppresses outbound c
   assert.equal(gateSignal(f),null)
   f.cross()
   assert.equal(gateSignal(f),null)
+})
+
+test('the local gate switches behind a closed iris without starting the ship or retuning SELENE',()=>{
+  let f=new Flight(undefined,'heavy')
+  assert.ok(switchPrimary(f,'hole'))
+  assert.equal(f.gateSwitch,null)
+  assert.ok(switchPrimary(f,'saturn',true))
+  assert.equal(primaryAddress(f),'hole')
+  assert.equal(primaryLow(f),false)
+  for(let i=0;i<287;i++)f.advance(empty)
+  assert.equal(primaryAddress(f),'hole')
+  assert.equal(seleneOpening(primaryPhase(f)),0)
+  f=restoreFlight(new Flight(),structuredClone(snapshot(f)))
+  f.advance(empty);f.advance(empty)
+  assert.equal(primaryAddress(f),'saturn')
+  assert.equal(primaryLow(f),true)
+  assert.equal(seleneOpening(primaryPhase(f)),0)
+  for(let i=289;i<576;i++)f.advance(empty)
+  assert.equal(f.gateSwitch,null)
+  assert.equal(f.seleneLink,'hole')
+  assert.equal(f.started,false)
+  assert.ok(switchPrimary(f,'saturn',false))
+  assert.equal(primaryLow(f),true)
+  for(let i=0;i<390;i++)f.advance(empty)
+  assert.equal(primaryLow(f),false)
+  const before=seleneOpening(primaryPhase(f))
+  assert.ok(switchPrimary(f,'mars'))
+  assert.ok(Math.abs(seleneOpening(primaryPhase(f))-before)<1e-8)
+  assert.equal(primaryAddress(f),'saturn')
+})
+test('a local retune blocks passage until reopening and leaves the rim solid',()=>{
+  for(const rim of [false,true]){
+    const f=new Flight()
+    f.p.copy(f.gate).addScaledVector(f.normal,.1)
+    if(rim)f.p.addScaledVector(V(1,0,0).projectOnPlane(f.normal).normalize(),f.aperture+10)
+    f.v.copy(f.normal).multiplyScalar(-20)
+    f.started=true
+    assert.ok(switchPrimary(f,'venus'))
+    f.advance(empty)
+    assert.equal(f.field,0)
+    assert.equal(f.transits,0)
+    if(rim){assert.equal(f.result,'gateImpact');continue}
+    for(let i=1;i<576;i++)f.advance(empty)
+    f.v.copy(f.normal).multiplyScalar(30)
+    for(let i=0;i<600&&!f.arrival;i++)f.advance(empty)
+    assert.equal(f.transits,1)
+    assert.equal(f.body,'venus')
+  }
 })
 
 test('gate reflections follow the window, preserve the entry frame and refresh at emergence',()=>{

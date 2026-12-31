@@ -1,6 +1,7 @@
 import {Vector3,Quaternion,MathUtils} from 'three'
 import {luna,terrainClearance,skidHeight} from './lunar.js'
 import {yardBounds,stationBounds} from './lunar-layout.js'
+import {berthBounds} from './lunar-berths.js'
 import {legs} from './landing-gear.js'
 import {fieldFloor} from './eva-gravity.js'
 import {lunarRocks} from './lunar-rocks.js'
@@ -19,6 +20,9 @@ const up=V(0,1,0)
 // Earth frame. Local +Y is the lunar vertical even on a tilted landing.
 export function moonWalk(f,site){
   const {orientation,offset}=f.landed
+  const nearby=berthBounds.filter(b=>b.hull!==f.hull)
+  const fixtures=[...stationBounds,...nearby]
+  const obstacles=[...yardBounds,...nearby]
   const centre=offset.clone(),vertical=centre.clone().normalize()
   const toMoon=new Quaternion().setFromUnitVectors(up.clone().applyQuaternion(orientation),vertical).multiply(orientation)
   const frame=orientation.clone().invert().multiply(toMoon),fromShip=frame.clone().invert()
@@ -90,7 +94,7 @@ export function moonWalk(f,site){
     if(rocks.blocked(x,y,z,r)||equipment(x,z,y,r,height))return true
     sample.set(x,y,z).applyQuaternion(toMoon).add(centre)
     if(sample.y<0||Math.abs(sample.x)>22000||Math.abs(sample.z)>22000)return false
-    for(const part of yardBounds){
+    for(const part of obstacles){
       if(Math.abs(sample.x-part.x)>part.halfX+r||Math.abs(sample.z-part.z)>part.halfZ+r)continue
       const level=sample.y-luna.radius
       if(level+1.92>part.base+.0001&&level<part.height-.0001)return true
@@ -107,9 +111,9 @@ export function moonWalk(f,site){
       if(chord>0&&p.floor<c.y)roof=Math.min(roof,c.y-Math.sqrt(chord)-1.92)
     }
     sample.set(p.x,p.floor,p.z).applyQuaternion(toMoon).add(centre)
-    if(sample.y<0||Math.abs(sample.x)>150||Math.abs(sample.z)>160)return y
+    if(sample.y<0||Math.abs(sample.x)>330||Math.abs(sample.z)>330)return y
     const level=sample.y-luna.radius
-    for(const b of stationBounds){
+    for(const b of fixtures){
       if(Math.abs(sample.x-b.x)>b.halfX+.36||Math.abs(sample.z-b.z)>b.halfZ+.36)continue
       if(level>=b.height-.0001)y=Math.max(y,p.floor+b.height-level)
       else if(level+1.92<=b.base+.0001)roof=Math.min(roof,p.floor+b.base-level-1.92)
@@ -211,7 +215,7 @@ export function moonWalk(f,site){
     p.floor=walk>0?lerp(car.y,ground(x,z),ease(walk*2)):car.y
     p.facing=boarding?returnFrom.facing+turn(returnFrom.facing,-Math.PI/2)*ease(t/.4):Math.PI/2
     p.yaw=boarding?returnFrom.yaw+turn(returnFrom.yaw,1.14)*ease(t/time):lerp(1.14,.85,walk)
-    p.pitch=lerp(-.14,-.07,walk)
+    p.pitch=lerp(-.14,boarding?returnFrom.pitch:-.07,walk)
     if(t>=.7+duration+time){
       p.stage=boarding?'inside':'walk'
       p.travel=0
@@ -339,5 +343,14 @@ export function moonWalk(f,site){
   }
   ride(0)
   update(0)
-  return {pose:p,held,stick,look,update,clear,jump,board,ground}
+  function beginBoarding(berth,previous){
+    // Keep the suit on the same patch of ground as its reference ship changes.
+    const start=berth.point.clone().sub(centre).applyQuaternion(toMoon.clone().invert())
+    p.stage='walk';p.first=previous.first
+    p.x=start.x;p.z=start.z;p.floor=ground(p.x,p.z);p.height=floor
+    p.yaw=previous.yaw+berth.delta;p.facing=previous.facing+berth.delta;p.pitch=previous.pitch
+    update(0)
+    return board()
+  }
+  return {pose:p,held,stick,look,update,clear,jump,board,ground,beginBoarding}
 }

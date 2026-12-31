@@ -1,3 +1,4 @@
+import {primaryPhase} from './gate-switch.js'
 import {seleneOpening} from './lunar-gate-glsl.js'
 import {reflectionClock} from './gate-light.js'
 import {gateSite,linkProgress} from './selene.js'
@@ -12,7 +13,7 @@ import {makeGas} from './accretion.js'
 import {entrySky,entryShader} from './entry-sky.js'
 import {holeOrbit,beta,gamma,period as gatePeriod,radial as orbitOut,prograde,shadow,diskInner,diskOuter,diskAt,orbitMatrix} from './blackhole.js'
 import * as T from 'three'
-import {earthRadius,radial,axis,up,rate,portalRadius,gateCenter,earthExit} from './flight.js'
+import {earthRadius,radial,axis,up,rate,portalRadius,earthExit} from './flight.js'
 import {preparePlanets,planetShader} from './planets.js'
 import {worlds} from './system.js'
 import {lensing,turbulence} from './lensing.js'
@@ -220,7 +221,7 @@ export async function makeSky(scene,renderer,stationTexture){
     t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
     return t
   }))
-  const u={selenePhase:{value:-2},moonRotation:{value:new T.Matrix3()},moonSize:{value:.0045}}
+  const u={primaryPhase:{value:-1},selenePhase:{value:-2},moonRotation:{value:new T.Matrix3()},moonSize:{value:.0045}}
   Object.assign(u,lunarMaps)
   // Warm both maps on the approach, well before their first visible mip.
   // A failed transfer still leaves the spherical Moon and live grid usable.
@@ -252,7 +253,7 @@ export async function makeSky(scene,renderer,stationTexture){
   for(const [k,val] of Object.entries({gatePos:V(),gateNormal:V(),gateRight:V(),gateUp:V(),orbitRadius:holeOrbit,
     holeFrame:new T.Matrix3(),orbitOut,orbitAlong:prograde,apparentCentre:shadow,diskPole:V(),
     orbitBeta:beta,orbitGamma:gamma,diskStart:diskInner,diskEnd:diskOuter,orbitTurns:0,
-    probePass:0,deep:0,animation:0,gateRadius:portalRadius,phase:-1,homeward:gateCenter.clone().normalize().negate(),aperture:0,eddies:grain}))u[k]={value:val}
+    probePass:0,deep:0,animation:0,gateRadius:portalRadius,phase:-1,homeward:earthExit.clone().normalize().negate(),aperture:0,eddies:grain}))u[k]={value:val}
   ;['earthDay','earthNight','cloudMap','moonMap','starMap'].forEach((k,i)=>u[k]={value:textures[i]})
   for(const [key,v] of Object.entries({toSun:sun0.clone(),toMoon:moon0.clone(),radial:radial.clone(),earthRotation:new T.Matrix3(),toSpace:new T.Matrix3(),cameraRotation:new T.Matrix3(),frame:new T.Vector2(),clock:0})) u[key]={value:v}
   const surface=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
@@ -282,9 +283,11 @@ export async function makeSky(scene,renderer,stationTexture){
     const near=solar(flight,camera)
     planetary.update(flight,camera,near,address)
     detail.update(flight,camera,near,timeVisual,2*size/Math.max(1,renderer.domElement.height))
-    const phase=u.selenePhase.value=gateState?linkProgress(flight):-2
-    u.gateRadius.value=gateState?gateSite.opening:flight.aperture||1
-    mask.scale.setScalar(gateState?gateSite.opening/portalRadius*seleneOpening(phase):flight.world.scale)
+    const phase=gateState?linkProgress(flight):primaryPhase(flight)
+    u.selenePhase.value=gateState?phase:-2
+    u.primaryPhase.value=gateState?-1:phase
+    const opening=u.gateRadius.value=gateState?gateSite.opening:flight.aperture||1
+    mask.scale.setScalar(opening/portalRadius*seleneOpening(phase))
     u.animation.value=timeVisual
     u.orbitTurns.value=(time%gatePeriod)/gatePeriod
     u.holeFrame.value.setFromMatrix4(orbitMatrix(time,m))

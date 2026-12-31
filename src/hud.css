@@ -534,34 +534,6 @@ body.heavy:not(.classic) #guide :is(.classicOnly,.otherKeys),body.classic #guide
 #pressure #pilotTip{color:#f2d3a6;letter-spacing:.02em}
 #layout{float:right;font-size:13px;letter-spacing:.05em;color:#ecd3a4;border-bottom:1px solid #dec89777;padding:5px 0;margin-top:6px}
 #layout:hover{color:white}
-#brakePanel{position:absolute;right:var(--edge);bottom:calc(var(--baseline) + 82px);z-index:2;
-  width:min(372px,92vw);padding:10px 15px 11px;background:linear-gradient(115deg,#090e13f7,#10161de6);
-  border-block:1px solid #abb7bc69;box-shadow:0 3px 18px #0005;font:12px/1.4 var(--mono);font-variant-numeric:tabular-nums}
-.brakeHead,.brakeStats{display:flex;align-items:center;justify-content:space-between;gap:6px;color:#bdc9ce}
-.brakeHead>span:first-child{color:#e1e4df;letter-spacing:.16em}
-#brakeOrder{display:flex;align-items:baseline;gap:9px;margin:9px 0 10px;white-space:nowrap;font-size:14px}
-#brakeOrder strong{font-size:17px;color:#f7d4a2;font-weight:500}
-#brakeOrder span{color:#ccd5d9}
-#brakeOrder small{font:13px var(--mono);color:#e9e9e0}
-.brakeStats{border-top:1px solid #abb7bc42;padding-top:7px;flex-wrap:wrap}
-.brakeStats b{font:15px var(--mono);color:#fff}
-#brakePanel.caution{border-color:var(--warn)}
-#brakePanel.caution #brakeBasis{color:var(--warn)}
-#hud:has(#brakePanel:not([hidden])) :is(#event,#braking){visibility:hidden}
-@media (min-width:741px) and (pointer:fine){
-  #hud:has(#axes:not([hidden])) #brakePanel{bottom:calc(var(--baseline) + 139px)}
-  #hud:has(#alignment:not([hidden])) #brakePanel{bottom:calc(var(--baseline) + 278px)}
-}
-@media (max-width:740px),(pointer:coarse){
-  #brakePanel{top:27%;bottom:auto;right:auto;left:50%;transform:translate(-50%,-50%);width:min(326px,94vw);font-size:11px;padding:8px 11px}
-  .brakeStats b{font-size:13px}
-  #brakeOrder{font-size:12px;gap:6px;margin:6px 0}
-  #brakeOrder strong{font-size:14px}
-}
-@media (max-height:500px){
-  #brakePanel{top:38%;max-width:320px}
-}
-
 /* In the seat the physical instruments carry primary telemetry. Keep
    the full HUD available on demand and on narrow displays. */
 #hud.cabin{background:none}
@@ -589,7 +561,6 @@ body.heavy:not(.classic) #guide :is(.classicOnly,.otherKeys),body.classic #guide
   #hud.cabin:not(.detailed) #drift{bottom:0}
   #hud.cabin #event{bottom:auto;top:23%;max-width:39%;width:max-content}
   .piloting #hud.cabin:not(.detailed) :is(#status,#targetButton){visibility:hidden}
-  #hud.cabin #brakePanel{bottom:36vh}
   #hud.cabin.detailed #telemetry{bottom:31vh}
   #hud.cabin.detailed .readouts{background:#070b10bc;padding:6px 11px}
 }
@@ -839,10 +810,15 @@ body:not(.heavy) #deckButton,body[data-region=passage] #deckButton{display:none}
   #hud.inJob.cabin #jobReadout{top:max(104px,19vh)}
 }
 
-#commands :is(#autoHeading,#autopilot){white-space:nowrap}
+#commands :is(#autoHeading,#matchSpeed,#autopilot){white-space:nowrap}
 #commands i{font:12px var(--mono);color:#9caea9}
-#commands :is(#autoHeading,#autopilot)[aria-pressed=true]{color:#a4f1e1;box-shadow:0 1px currentColor}
-#commands #autoHeading:disabled{opacity:.5}
+#commands :is(#autoHeading,#matchSpeed,#autopilot)[aria-pressed=true]{color:#a4f1e1;box-shadow:0 1px currentColor}
+#commands :is(#autoHeading,#matchSpeed):disabled,#touch #brakeKey:disabled{opacity:.5}
+#commands #matchSpeed i{font-size:15px}
+#touch #brakeKey[aria-pressed=true]{border-color:#9ce6d5;color:#9ce6d5}
+@media(max-width:740px),(pointer:coarse){
+  body.heavy #commands #matchSpeed{display:none}
+}
 #targetMenu #facilityMenu{border-top:1px solid #9dbdb93d;color:#b1dad4}
 @media(max-width:900px),(pointer:coarse){
   #commands i{display:none}
@@ -978,4 +954,55 @@ body:not(.heavy) #deckButton,body[data-region=passage] #deckButton{display:none}
 }
 @media(max-width:740px) and (max-height:560px){
   #hud.counting:has(#trackPanel:not([hidden])) #trackPanel{top:calc(var(--count-top) + 64px)}
+}
+
+#spawnPicker{position:absolute;bottom:var(--baseline);left:50%;transform:translateX(-50%);
+  z-index:2;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid #83949d5c;
+  background:#081015e8;color:#b3c3cc;font-size:13px;white-space:nowrap;letter-spacing:.06em}
+#spawnPicker>span{margin:0 12px;font-size:11px;color:#99aab5}
+#spawnPicker button{padding:7px 14px;letter-spacing:.06em}
+#spawnPicker button[aria-pressed=true]{color:#ffe0ac;background:#c68d402b;box-shadow:inset 0 -1px #f1bc70}
+#hud:is(.detailed,.cabin) #spawnPicker,#hud:has(#targetMenu:not([hidden])) #spawnPicker{display:none}
+#hud:has(#spawnPicker:not([hidden])) #event{bottom:calc(var(--baseline) + 48px)}
+@media(max-width:940px){#spawnPicker{bottom:calc(var(--baseline) + 61px)}}
+@media(max-width:740px),(pointer:coarse){
+  #spawnPicker{bottom:auto;top:calc(var(--top) + 48px);left:auto;right:var(--edge);transform:none}
+  #spawnPicker>span{display:none}
+  #spawnPicker button{padding:9px 8px;font-size:12px}
+  #hud:has(#spawnPicker:not([hidden])) #event{bottom:auto}
+}
+@media(pointer:coarse) and (orientation:portrait){
+  #spawnPicker{top:calc(var(--top) + 88px)}
+}
+
+@media(min-width:741px) and (pointer:fine){
+  #hud:not(.detailed,.cabin):has(#spawnPicker:not([hidden])) #evaButton{
+    top:calc(var(--top) + 52px);left:var(--edge);bottom:auto;transform:none}
+}
+
+/* Keep the throttle rail and short-range radio above the instrument glass. */
+@media(min-aspect-ratio:7/5) and (min-width:900px) and (min-height:530px) and (pointer:fine){
+  #hud.whale #cruiseStrip{
+    bottom:31.6vh;width:min(26vw,378px);grid-template-columns:74px 1fr 64px;
+    background:linear-gradient(90deg,transparent,#04090ce8 14% 84%,transparent)}
+  #hud.whale #cruisePhase{font:12px var(--mono);margin-right:8px;}
+  #hud.whale #warpRate{font-size:14px}
+  #hud.whale:not(.detailed) :is(#localGateNotice,#gateNotice){
+    bottom:33.5vh;padding:6px 10px;gap:9px;background:#050b0ece;border-left-width:2px}
+  #hud.whale:not(.detailed) :is(#localGateNotice,#gateNotice) small{display:none}
+  #hud.whale:not(.detailed) #localGateNotice b{margin:0}
+  #hud.whale:not(.detailed) #gateNotice{bottom:39vh}
+  #hud.whale #evaButton{bottom:33vh}
+}
+@media(pointer:coarse) and (orientation:portrait) and (min-height:561px){
+  #hud.whale.automatic #touch>:is(#touchLook,#hold,#touchCamera,#touchLens){
+    top:max(46px,calc(13.8vh - var(--edge)))}
+  #hud.whale.automatic:not(.counting,.detailed) #pressure{
+    top:13.8vh;max-width:calc(100vw - 2 * var(--edge) - 166px);padding:5px 8px}
+  #hud.whale.automatic:not(.counting,.detailed) #pressure>div:first-child{gap:3px}
+  #hud.whale.automatic #touch>div{background:none}
+  #hud.whale.automatic #touch>div>button:not(.active):not([aria-pressed=true]){
+    background:#05090eb3;text-shadow:0 1px 3px #000}
+  #hud.whale.automatic #telemetry{
+    bottom:max(30vh,calc(64px + 3 * var(--button-h) + env(safe-area-inset-bottom)))}
 }

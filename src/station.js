@@ -87,7 +87,7 @@ export function outpost(f,audio,touch,nav,start){
     panel.hidden=!!f.impact||!!f.result
     if(panel.hidden)return
     const cue=fieldCue(f),scan=c.kind==='scan'
-    const key=cue.key==='action'?(touch?scan?'接收':'投索':f.heavy?'Enter':'空格'):
+    const key=cue.key==='action'?(touch?scan?'接收':'投索':'Enter'):
       cue.key?touch?(cue.key==='W'?'推进':'反推'):cue.key:'↝'
     panel.classList.toggle('caution',cue.danger)
     by('workKey').classList.toggle('coast',!cue.key)

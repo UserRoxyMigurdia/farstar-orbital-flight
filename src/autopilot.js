@@ -1,11 +1,13 @@
 import {elevatorTarget,supportElevator} from './docking.js'
+import {stopMatch} from './velocity-match.js'
 import {luna,lunarState,nearMoon} from './lunar.js'
 import {descent,climb,lunarApproach} from './lunar-pilot.js'
 import {Vector3} from 'three'
 import {engine} from './thrusters.js'
 import {preparation,countdown} from './titan.js'
 import {moonGravity} from './solar.js'
-import {facilities,facility,facilityMotion,facilityState} from './earthworks.js'
+import {facilities,facility,facilityMotion,facilityState,facilityHazard} from './earthworks.js'
+import {sideThrust} from './thrust-profile.js'
 import {worldGuidance} from './auto-world.js'
 import {approachSpeed,cruiseCeiling,fieldRating} from './auto-profile.js'
 import {ringMotion} from './ring-space.js'
@@ -111,6 +113,7 @@ export function engage(f){
     f.fast&&f.fuelPercent<46&&range>5000)
   if(needField&&!f.fast)return refuse('远航需要场驱飞船')
   if(needField&&f.charge<100)return refuse('场驱余量不足')
+  stopMatch(f)
   if(moon)f.designate('qianfan')
   if(f.sail)f.rig.open=false
   f.cancelAlign()
@@ -124,8 +127,15 @@ export function engage(f){
   // Near a station, the immediate risk is drifting into the station or
   // gate while planning a much longer leg. Use its own rotating frame,
   // not the distant destination's orbital velocity, to arrest that drift.
-  if(!f.low&&!f.solar&&f.p.length()<5000&&f.speed>1.5)
+  if(!f.low&&!f.solar&&f.p.length()<5000&&f.speed>1.5){
     f.autopilot.holdStation=true
+    // A slide requiring over four seconds of side thrust can also use
+    // the stronger fore/aft jets as they swing into line. Choose once
+    // so a small change of velocity cannot reverse the turn.
+    const nose=V(0,0,-1).applyQuaternion(f.q)
+    if(f.heavy&&!f.cruise&&!needField&&nose.clone().cross(f.v).length()>4*engine(f).lateral/f.mass)
+      f.autopilot.driftHeading=f.v.clone().normalize().multiplyScalar(nose.dot(f.v)<0?-1:1)
+  }
   if(needField&&!f.cruise&&!f.helm.preparing&&!f.autopilot.waiting){
     f.autopilot.prepared=true
     if(!f.toggleDrive()){
@@ -150,7 +160,11 @@ export function guidance(f,dt){
       const order=matchVelocity(f,v,bias)
       ap.phase=order.phase
       ap.limit=order.limit
-      return f.helm.preparing?trackTarget(f,order):order
+      if(ap.driftHeading&&!f.helm.preparing){
+        order.aim=ap.driftHeading.clone()
+        return order
+      }
+      return f.cruise&&v.length()>trimSpeed?order:trackTarget(f,order)
     }
     ap.holdStation=false
     ap.limit=16
@@ -263,11 +277,35 @@ function clearanceGoal(f,point){
   return inertial(f,point,relative,V().crossVectors(omega,V().crossVectors(omega,arm)))
 }
 
-// Brake in all three axes before asking for a new heading. Keeping the
-// present attitude avoids spinning the valves through their dead zones.
-// Only the actuators may change the velocity, even under time compression.
-function matchVelocity(f,v,bias){
-  const aim=V(0,0,-1).applyQuaternion(f.q)
+// In open space a long sideways stop can be much slower than slewing
+// the nearer axial coil onto the drift. Reserve room for the turn AND
+// the burn. Around hardware or terrain always brake immediately.
+const turnAllowance=10,trimSpeed=100
+function brakeAxis(f,v,range){
+  if(!f.cruise||!f.heavy||f.deep||f.low||f.solar)return 0
+  const nose=V(0,0,-1).applyQuaternion(f.q)
+  if(nose.clone().cross(v).length()<sideThrust*2)return 0
+  const seconds=turnAllowance+v.length()/(fieldRating(f)*.6)
+  const clear=5000+Math.max(f.speed,v.length())*seconds
+  if(range<clear||f.altitude*1000<clear+200000||nearMoon(f,clear+40000)||
+      f.p.length()<clear||f.p.distanceTo(f.gate)<clear||f.p.distanceTo(f.world.site)<clear||
+      facilityHazard(f,seconds))return 0
+  return nose.dot(v)<0?-1:1
+}
+
+function matchVelocity(f,v,bias,next){
+  const ap=f.autopilot,nose=V(0,0,-1).applyQuaternion(f.q)
+  let aim=nose
+  if(next&&ap.brakeAxis&&v.length()>trimSpeed){
+    aim=v.clone().normalize().multiplyScalar(ap.brakeAxis)
+    if(f.time<ap.brakeAt&&nose.dot(aim)<.999995)
+      return {aim,accel:bias,phase:'相对制动',limit:16}
+    ap.brakeAt=0
+  }else if(next&&v.length()<(f.cruise?trimSpeed:4)){
+    // Start acquiring the outgoing leg while the jets remove the tail
+    // of the drift. Thrust still opposes velocity in the guidance frame.
+    aim=next
+  }
   const accel=v.clone().multiplyScalar(-3).add(bias)
   return {aim,accel,phase:'相对制动',limit:16}
 }
@@ -473,7 +511,7 @@ function diversion(f,ap,delta){
     ap.viaRadius=Math.min(100,buffer*.11)
   }
   if(f.mark!=='port'||ap.front&&f.p.z<0)avoid(V(0,0,-387),530+f.clearance)
-  if(f.mark!=='gate')avoid(f.gate,330+f.clearance)
+  if(f.mark!=='gate')avoid(f.gate,165*f.world.scale+f.clearance)
   if(f.mark!=='probe')avoid(f.world.site,74+f.clearance)
   for(const {id,span} of facilities){
     if(f.mark!==id&&id!=='shuangque'&&id!=='qianfan')avoid(facilityState(id,f.orbitTime).p,span*.8+f.clearance)
@@ -548,9 +586,11 @@ function localGuidance(f,ap,lunarLeg){
     ap.settling=f.mark!=='ring'&&speed>2&&(
       closing < -Math.max(1,wanted*.04)||lateral>driftLimit||
       speed>Math.max(5,wanted*1.25))
+    ap.brakeAxis=ap.settling?brakeAxis(f,v,span):0
+    ap.brakeAt=ap.brakeAxis?f.time+turnAllowance:0
   }
   if(ap.settling){
-    if(speed>.1)return matchVelocity(f,v,bias)
+    if(speed>.1)return matchVelocity(f,v,bias,aim)
     ap.settling=false
     // The previous inbound speed was spent matching the new leg.
     if(field)ap.maxSpeed=cruiseCeiling(f,speed,0)

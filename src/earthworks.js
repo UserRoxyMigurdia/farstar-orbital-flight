@@ -1,6 +1,7 @@
 import {gateSite,seleneState} from './selene.js'
 import {luna,lunarPose} from './lunar.js'
 import {yardBounds} from './lunar-layout.js'
+import {berthBounds} from './lunar-berths.js'
 import {Euler,Matrix4,Quaternion,Vector3} from 'three'
 import {worlds} from './system.js'
 import {earthMoon,frameRotation,targetMotion} from './solar.js'
@@ -137,8 +138,8 @@ const tower=hull('shuangque',124)
 const city=hull('dieya',147.065,1,6.4675,-1.069)
 const rock=hull('yangang',126.952,2.589,4.9675)
 const fork=hull('chawan',136.017,5.009,12.077)
-hulls.set('qianfan',yardBounds.map(({x,z,halfX,halfZ,height,base=0})=>({
-  center:V(x,(base+height)/2,z),half:V(halfX,(height-base)/2,halfZ)
+hulls.set('qianfan',[...yardBounds,...berthBounds].map(({x,z,halfX,halfZ,height,base=0,hull})=>({
+  hull,center:V(x,(base+height)/2,z),half:V(halfX,(height-base)/2,halfZ)
 })))
 tower(0,2,0,46,8,11)
 city(0,0,0,18,105,14)
@@ -205,10 +206,11 @@ for(const x of [-cableX,cableX]){
 
 // Slab intersection, expanded by the spacecraft clearance radius. Return the
 // earliest contact (even if both samples are far outside the structure).
-function sweep(parts,start,end,pad,candidates){
+function sweep(parts,start,end,pad,candidates,flown){
   let first=null
   const delta=end.clone().sub(start),a=V(),d=V()
   next:for(const part of parts){
+    if(part.hull&&part.hull===flown)continue
     const {center,half,slope}=part
     a.subVectors(start,center)
     d.copy(delta)
@@ -254,7 +256,7 @@ export function hitFacility(f,prior,dt){
     const start=state(site,t-dt)
     const a=prior.clone().sub(start.p).applyQuaternion(start.q.clone().invert())
     const candidates=f.variant?.hover?[]:null
-    let hit=sweep(hulls.get(site.id),a,b,pad,candidates)
+    let hit=sweep(hulls.get(site.id),a,b,pad,candidates,f.hull)
     if(candidates?.length){
       // The whole-hull radius of a tall parked ship overlaps even the
       // rovers beside the pad. Refine broad hits with the actual sections.
@@ -292,7 +294,7 @@ export function facilityHazard(f,seconds=8){
     const start=arm.applyQuaternion(q.invert())
     if(site.orbit===geo&&Math.hypot(start.x,start.z)>site.span+travel+pad)continue
     const end=relative.applyQuaternion(q).multiplyScalar(seconds).add(start)
-    if(sweep(hulls.get(site.id),start,end,pad))return site
+    if(sweep(hulls.get(site.id),start,end,pad,null,f.hull))return site
   }
   return null
 }

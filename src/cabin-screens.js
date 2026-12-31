@@ -6,6 +6,7 @@ import {AU} from './solar.js'
 import {worlds} from './system.js'
 import {fleet} from './harbor.js'
 import {sight} from './instruments.js'
+import {whalePanel} from './whale-panel.js'
 
 const pi=Math.PI,deg=180/pi,ice='#c5ebef',white='#eff8ed',gray='#85a6ad',mint='#92e7bd',amber='#ffbe6e'
 const signed=v=>Math.abs(v)<.005?'0.00':(v>0?'+':'')+v.toFixed(2)
@@ -176,24 +177,30 @@ export function flightDeck(scene){
     }
     text(div===1?'m/s':'km/s',496,277,25,mint,'right')
   }
-  let last=-1,key=''
+  let whale,last=-1,key=''
   function update(f,t,lighting){
     const h=f.helm
-    const state=[f.hull,f.body,f.destination,f.mark,f.air?.profile.name,f.cruise,h.preparing,!!h.recovery,h.index,h.damped,f.matching,f.aligning,f.autopilot?.rate,lighting].join('/')
+    const state=[f.hull,f.body,f.destination,f.mark,f.air?.profile.name,f.cruise,h.preparing,!!h.recovery,h.index,h.damped,f.matching,f.aligning,f.autopilot?.rate,f.autopilot?.phase,lighting].join('/')
     if(last<=t&&t-last<1/20&&key===state)return
     key=state;last=t
-    const v=f.localSpeed
+    const yx12=f.hull==='heavy'
     g.save()
     lamps(f,lighting)
-    navigation(f,v)
-    g.translate(512,0);gyro(f,v)
-    g.translate(512,0);propulsion(f,v)
+    if(yx12){
+      whale??=whalePanel(g,{rect,text,line,circle,range,signed,destination})
+      whale(f)
+    }else{
+      const v=f.localSpeed
+      navigation(f,v)
+      g.translate(512,0);gyro(f,v)
+      g.translate(512,0);propulsion(f,v)
+    }
     g.restore()
     g.save()
     g.translate(0,312)
-    rect(0,0,864,144,'#14191a')
+    rect(0,0,864,144,yx12?'#060d0f':'#14191a')
     text(f.callsign,32,48,56,white)
-    text(fleet[f.hull].name,36,107,35,gray)
+    text(yx12?'玄鲸  /  ITA':fleet[f.hull].name,36,107,35,gray)
     rect(279,24,2,96,'#667777')
     if(h.preparing||h.recovery){
       const n=h.timerSeconds
@@ -202,7 +209,14 @@ export function flightDeck(scene){
       strip(316,101,27,524,h.pressureLevel,amber,14)
     }else{
       const alert=f.air?.load>.65||h.stress>1
-      text(alert?'警 告':f.cruise?'主驱接通':'MET',315,71,40,alert||f.cruise?amber:gray)
+      if(yx12){
+        const pilot=f.autopilot?'AUTO':f.matching?'MATCH':f.aligning?'TRK':'MAN'
+        const mode=alert?'超限':f.landed?'停泊':f.cruise?'场驱':'常规'
+        const light=alert?'#ff7650':f.cruise?amber:pilot==='MAN'?ice:mint
+        rect(309,21,173,53,light)
+        text(pilot,396,49,47,'#061012','center',161)
+        text(mode,397,105,37,light,'center')
+      }else text(alert?'警 告':f.cruise?'主驱接通':'MET',315,71,40,alert||f.cruise?amber:gray)
       text(time(f.time),837,72,58,ice,'right',328)
     }
     g.restore()

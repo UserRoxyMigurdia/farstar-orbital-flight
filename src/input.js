@@ -8,7 +8,7 @@ export const heavyKey=(code,classic)=>classic?legacyHeavy[code]??code:code
 
 // Keep each finger and the keyboard independent. A release only clears the
 // command if no other input source is still holding it.
-export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heavy,paused,canMark,mark,steer,external,resetView,engage,notify,operate}){
+export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heavy,paused,cruising,canMark,mark,steer,external,resetView,engage,notify,operate}){
   const {view}=world
   const held=new Map(),pointers=new Map()
   const buttons=[...document.querySelectorAll('#touch [data-key]')]
@@ -24,7 +24,6 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     if(heavy()){
       if(el.dataset.turn)return turning?(slide[key]?key:el.dataset.turn):(lift[key]||slide[key])
       if(key==='Space')return 'Enter'
-      if(key==='ShiftLeft')return 'Space'
     }
     return turning&&el.dataset.turn||key
   }
@@ -56,10 +55,11 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     for(const el of buttons)el.classList.toggle('active',keys.has(command(el)))
   }
   const locked=()=>document.pointerLockElement===canvas
-  let looking=null,engaged=false,requesting=null
+  let looking=null,engaged=false,requesting=null,cruiseLook=false
   const aimButton='lockedAction'
   const lookButton=document.getElementById('touchLook')
   function head(on){
+    cruiseLook=false
     view.headLook=!!(on&&view.first&&!view.optics&&!looking&&!paused()&&canMark())
     if(!view.headLook)view.headYaw=view.headPitch=0
     lookButton.setAttribute('aria-pressed',String(view.headLook))
@@ -89,6 +89,16 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     engaged=false
     document.body.classList.remove('piloting')
     if(held.has(aimButton))hold(aimButton)
+  }
+  // A single tap can take over from an ongoing burn, including a touch
+  // hold. Keep the pointer lock and the pilot's current view.
+  function releaseThrust(isThrust){
+    for(const [source,codes] of held){
+      const remaining=codes.filter(code=>!isThrust(code))
+      if(remaining.length)held.set(source,remaining)
+      else held.delete(source)
+    }
+    hold(null)
   }
   function clear(){
     release()
@@ -133,6 +143,11 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     if(!requesting)return
     const {selected}=requesting
     requesting=null
+    if(cruising()&&!paused()&&canMark()){
+      engage()
+      notify('巡航保持　拖动画面环视')
+      return
+    }
     if(selected&&!paused()&&canMark())mark(selected)
     notify('鼠标未捕获　按住右键拖动操舵')
   }
@@ -154,11 +169,30 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     pointers.clear()
     document.body.classList.add('piloting')
     engage()
-    notify('中键转头　Alt 舱外　Esc 释放')
+    notify(cruising()?'巡航保持　移动环视　中键回正　9 接管':'中键转头　Alt 舱外　Esc 释放')
   })
   function pan(dx,dy){
     view.yaw-=dx*.006
     view.pitch=clamp(view.pitch+dy*.006,-1.25,1.52)
+  }
+  // A pointer-lock delta can arrive immediately after entering the cockpit.
+  // While guidance owns the helm, keep all view gestures out of the solver.
+  function syncCruise(){
+    if(cruiseLook&&!cruising())head(false)
+  }
+  function aim(dx,dy){
+    syncCruise()
+    if(view.headLook)return glance(dx,dy)
+    if(!cruising())return steer(dx,-dy)
+    if(!view.first){
+      external()
+      return pan(dx,dy)
+    }
+    if(!view.optics&&canMark()){
+      head(true)
+      cruiseLook=true
+      glance(dx,dy)
+    }
   }
   function freeLook(on){
     if(!on){endLook();return}
@@ -174,8 +208,7 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     const dx=e.movementX,dy=e.movementY
     if(!dx&&!dy)return
     if(looking)pan(dx,dy)
-    else if(view.headLook)glance(dx,dy)
-    else steer(dx,-dy)
+    else aim(dx,dy)
   })
   document.addEventListener('mousedown',e=>{
     if(!locked()||!engaged||paused()||!canMark())return
@@ -185,7 +218,7 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
       const target=pick(innerWidth/2,innerHeight/2)
       if(target)mark(target)
       else notify('准星内无可标记目标')
-    }else if(e.button===2)hold(aimButton,['Enter'])
+    }else if(e.button===2&&!cruising())hold(aimButton,['Enter'])
   })
   document.addEventListener('mouseup',e=>{
     if(e.button===1)head(false)
@@ -231,7 +264,7 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
       const after=Math.hypot(e.clientX-other.x,e.clientY-other.y)
       if(before>4&&after>4)zoom(before/after)
     }else if(point.aim){
-      steer(dx,-dy)
+      aim(dx,dy)
     }else{
       external()
       pan(dx,dy)
@@ -242,7 +275,7 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
   canvas.addEventListener('pointerup',e=>{
     const point=pointers.get(e.pointerId)
     pointers.delete(e.pointerId)
-    if(point?.middle)head(false)
+    if(point?.middle||cruiseLook&&!locked())head(false)
     if(point?.glance)return
     if(!paused()&&point&&canMark()&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<6){
       if(point.control&&!point.dragged){operate(point.control);return}
@@ -251,7 +284,7 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     }
   })
   for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{
-    if(pointers.get(e.pointerId)?.middle)head(false)
+    if(pointers.get(e.pointerId)?.middle||cruiseLook&&!locked())head(false)
     pointers.delete(e.pointerId)
   })
   canvas.addEventListener('dblclick',e=>{if(!locked()&&!paused()&&canMark()&&!world.cabinControl(e.clientX,e.clientY)&&e.button===0)resetView()})
@@ -264,8 +297,8 @@ export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heav
     try{localStorage.setItem(preference,classic?'classic':'mouse')}catch{}
     refresh()
   }
-  return {syncHull,clear,locked,release,freeLook,endLook,switchLayout,get classic(){return classic},
-    down:code=>hold(code,[heavy()?heavyKey(code,classic):code]),
+  return {syncHull,syncCruise,clear,releaseThrust,locked,release,freeLook,endLook,switchLayout,get classic(){return classic},
+    down:code=>hold(code,[heavy()?heavyKey(code,classic):code==='Enter'?'Space':code]),
     up:code=>{if(held.has(code))hold(code)}}
 
 }

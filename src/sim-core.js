@@ -2,6 +2,7 @@ import {Vector3,Quaternion} from 'three'
 import {departElevator} from './docking.js'
 import {facilityHazard} from './earthworks.js'
 import {manualInput} from './autopilot.js'
+import {setMatch,stopMatch,translationInput} from './velocity-match.js'
 import {Flight,stepSize} from './flight.js'
 import {observationRate,atmospheres} from './atmosphere.js'
 import {trajectory} from './trajectory.js'
@@ -51,8 +52,8 @@ export function restoreFlight(f,state){
 // Accelerate only the uneventful part of pressure preparation. Stop before
 // nearby hardware or air can pass through the pilot's reaction window.
 export function canFastPrep(f){
-  if(f.seleneNext||f.autopilot||!f.heavy||!f.helm.preparing||f.helm.elapsed>=preparation||f.result||f.arrival||f.field||
-      f.unattended||f.aligning||f.air||f.low||f.deep||f.solar||f.dockMode||f.spin.length()>.03)return false
+  if(f.seleneNext||f.gateSwitch||f.autopilot||!f.heavy||!f.helm.preparing||f.helm.elapsed>=preparation||f.result||f.arrival||f.field||
+      f.unattended||f.aligning||f.velocityMatch&&!f.matchDrive||f.air||f.low||f.deep||f.solar||f.dockMode||f.spin.length()>.03)return false
   const margin=8*f.speed
   const air=(atmospheres[f.body]?.top??0)
   return f.altitude>air+margin/1000+8&&f.p.length()>margin+(f.planetary?115:970)&&
@@ -65,7 +66,7 @@ const maxRate=cruiseRates.at(-1)
 // guards the passage and atmosphere clocks, including a change mid-batch.
 function automaticRate(f){
   const a=f.autopilot
-  if(!a||a.warp<=1||f.seleneNext||f.result||f.arrival||f.field||f.air||f.unattended)return 1
+  if(!a||a.warp<=1||f.seleneNext||f.gateSwitch||f.result||f.arrival||f.field||f.air||f.unattended)return 1
   const air=atmospheres[f.body]
   if(air){
     // Use the radial component only. Fast motion along a circular orbit
@@ -90,6 +91,7 @@ export function pilot(f,op,args,held){
   }
   if(takeover||op==='target'||op==='autopilot')f.fastPrep=false
   switch(op){
+    case 'match': return setMatch(f,args[0])
     case 'autopilot':
       // A stop click may reach the worker just after automatic arrival.
       // Replay the UI's explicit intent rather than starting a second leg.
@@ -101,7 +103,7 @@ export function pilot(f,op,args,held){
       return f.toggleAutopilot()
     case 'warp':{
       const a=f.autopilot
-      if(!a||f.arrival||f.seleneNext||f.unattended||held?.size)return false
+      if(!a||f.arrival||f.seleneNext||f.gateSwitch||f.unattended||held?.size)return false
       // Drags send absolute detents so delayed worker replies cannot turn a
       // backwards drag into a cycle. The 8 key and readout still step forward.
       const next=args.length?args[0]:cruiseRates[(cruiseRates.indexOf(a.warp)+1)%cruiseRates.length]
@@ -113,11 +115,18 @@ export function pilot(f,op,args,held){
     case 'fastPrep':
       f.fastPrep=!f.fastPrep&&canFastPrep(f)
       return f.fastPrep
-    case 'keys': if(args[1]&&!f.arrival)f.started=true;break
+    case 'keys':
+      if(args[1]&&!f.arrival)f.started=true
+      if(f.velocityMatch&&translationInput(f,args[0]))stopMatch(f,'速度匹配解除')
+      break
     case 'steer': return f.steer(...args)
     case 'align': return f.toggleAlign()
     case 'target': return f.designate(...args)
-    case 'drive': return f.toggleDrive()
+    case 'drive': {
+      const stoppingPrep=f.matchDrive&&f.helm.preparing
+      stopMatch(f)
+      return stoppingPrep||f.toggleDrive()
+    }
     case 'depart': return departElevator(f)
     case 'leave': return f.leaveSeat()
     case 'seat': return f.takeSeat()

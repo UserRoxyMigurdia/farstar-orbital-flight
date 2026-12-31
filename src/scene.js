@@ -1,4 +1,6 @@
 import {makeLunarGate} from './lunar-gate-mesh.js'
+import {primaryPhase,primaryAddress,primaryLow} from './gate-switch.js'
+import {seleneOpening} from './lunar-gate-glsl.js'
 import {gateBlackout} from './gate-light.js'
 import {seleneNear,gateSite,remoteAddress,linkProgress,seleneExit} from './selene.js'
 import {makeBeacons} from './beacons.js'
@@ -193,7 +195,7 @@ export async function createWorld(canvas,flight){
   const probeSun=new T.DirectionalLight(0xffe5c4)
   const renderStation=installation(station,462,compact?1536:3072,-stationFrame.depth+22)
   const renderGate=installation(gate,338*gateFactor,compact?1024:2048,0)
-  const facilities=makeFacilities(installation,retain,compact)
+  const facilities=makeFacilities(installation,retain,compact,buildHull)
   scene.add(craft)
   const sky=await load
   const regolith=lunarSurface(scene,compact,sky.moonMap)
@@ -230,7 +232,7 @@ export async function createWorld(canvas,flight){
   }
   const preview=Object.assign(new Flight(),{body:'hole',destination:'earth',preview:true,p:V()})
   const previewView={yaw:0,pitch:0,zoom:1,limb:true}
-  const defaultView=()=>({headYaw:0,headPitch:0,headLook:false,follow:false,yaw:flight.variant?.yaw??flight.explorer?.yaw??(flight.heavy?.72:flight.keel?.475:.312),pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false})
+  const defaultView=()=>({apron:0,headYaw:0,headPitch:0,headLook:false,follow:false,yaw:flight.variant?.yaw??flight.explorer?.yaw??(flight.heavy?.72:flight.keel?.475:.312),pitch:0,zoom:1,first:false,limb:false,drag:false,optics:false})
   const liveView=defaultView()
   let cockpit,eva
   liveView.cabinLight=true
@@ -443,7 +445,7 @@ export async function createWorld(canvas,flight){
     const event=seleneNear(f,4000000)
     const lunar=event&&facilityVisible(f,'selene',null,event.p)?event:null
     const address=lunar?remoteAddress(f):null
-    const destination=f.arrival?f.world:worlds[address??f.destination]
+    const destination=f.arrival?f.world:worlds[address??primaryAddress(f)]
     const region=lerp(Number(source.id==='hole'),Number(f.deep),smoothstep(t,1.18,4.36))
     station.position.copy(f.p).negate()
     gate.position.copy(f.gate).sub(f.p)
@@ -571,7 +573,7 @@ export async function createWorld(canvas,flight){
     if(gateCam){
       // Leave the enlarged rim clear of the scrubber at both poles.
       // Narrow screens need less horizontal travel at quadrature.
-      const depth=803+55*az+180*el*el
+      const depth=(803+55*az+180*el*el)*gateFactor/2
       const swing=.26+.19*T.MathUtils.smoothstep(camera.aspect,1.18,1.6)
       camera.position.set(-swing*az,.044-.235*el-.06*el*el,1).multiplyScalar(depth)
         .applyQuaternion(camRotation).add(gate.position)
@@ -619,6 +621,22 @@ export async function createWorld(canvas,flight){
         camRotation.slerp(horizonQ,k)
         camera.quaternion.copy(camRotation)
       }
+    }
+    // A first look across the parked fleet. Keep the active launch circle
+    // in the foreground, then ease back to the ship as it lifts off.
+    if(view.apron&&!walk&&!hangar&&!projecting&&moon&&!view.first){
+      if(!f.landed||view.limb||view.follow)view.apron=Math.max(0,view.apron-elapsed*.86)
+      const mix=smoothstep(view.apron,0,1)
+      const scale=Math.max(1,.78/camera.aspect)
+      const eye=V(26,113,206).multiplyScalar(view.zoom*scale)
+      const focus=V(0,38,-131)
+      const {q}=moon.pose
+      eye.sub(moon.local).applyQuaternion(q)
+      focus.sub(moon.local).applyQuaternion(q)
+      horizonMatrix.lookAt(eye,focus,moon.up)
+      camera.quaternion.slerp(horizonQ.setFromRotationMatrix(horizonMatrix),mix)
+      camRotation.copy(camera.quaternion)
+      camera.position.lerp(eye,mix)
     }
     if(outside)eva??=createEVA(craft)
     eva?.update(f,outside?walk:null,camera)
@@ -763,13 +781,16 @@ export async function createWorld(canvas,flight){
       if(home){
         station.position.copy(eye).negate()
         renderStation(renderer,portalCamera,probeSun,earthLight,false)
-      }else if(lunar||!f.lowLink&&!f.low)ports.get(destination).draw(eye,portalCamera,probeSun)
+      }else if(lunar||!primaryLow(f)&&!f.low)ports.get(destination).draw(eye,portalCamera,probeSun)
       else renderer.clear()
       renderer.setRenderTarget(null)
       renderer.setClearAlpha(1)
       station.position.copy(f.p).negate()
     }
-    if(localGate)gate.animate(time,trailing?.64:f.field,gateWorld)
+    if(localGate){
+      const current=1-seleneOpening(primaryPhase(f))
+      gate.animate(time,trailing?.64:f.field+current*.76,gateWorld)
+    }
     sky.expose(camera)
     renderIce(f,camera,canvas.height)
     const scan=f.job?.contract?.kind==='scan',cargo=!!f.job?.wreck

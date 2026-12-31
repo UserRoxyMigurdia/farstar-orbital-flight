@@ -158,7 +158,7 @@ export class Titan extends Helm{
         this.holds.setScalar(0)
         this.interlock=held(keys)
         this.pending.setScalar(0)
-        f.notify(this.interlock?'主驱闭锁　先松开推力键':f.autopilot?'主驱就绪　自动巡航':'主驱就绪　手动点火')
+        f.notify(this.interlock?'主驱闭锁　先松开推力键':f.autopilot?'主驱就绪　自动巡航':f.velocityMatch?'主驱就绪　自动匹配速度':'主驱就绪　手动点火')
       }
     }
     if(!held(keys))this.interlock=false
@@ -172,9 +172,11 @@ export class Titan extends Helm{
     const down=k('ControlLeft')||k('ControlRight')||k('KeyK')
     const spec=f.variant??heavyEngine
     const sticks=V(k('KeyD')-k('KeyA'),up-down,k('KeyS')-k('KeyW'))
-    // A small station-keeping correction is well inside the unloaded jet
-    // envelope. Significant field burns still take time to turn the hull.
-    const firing=f.cruise&&f.charge>0&&!!manual&&(request?request.lengthSq()>160000:!!sticks.lengthSq())
+    // During cruise a lateral correction alone can exceed 400 m/s².
+    // The shear limiter below meters the axial component as the hull
+    // turns; a trim within the side coils' rating need not lock the RCS.
+    const trim=f.autopilot?sideThrust:400
+    const firing=f.cruise&&f.charge>0&&!!manual&&(request?request.lengthSq()>trim*trim:!!sticks.lengthSq())
     this.orient(f,V(pitch,yaw,roll),this.fine,dt,firing,aim)
     if(request){
       sticks.copy(request).applyQuaternion(f.q.clone().invert())

@@ -7,7 +7,36 @@ export function seleneOpening(phase){
 }
 
 export const lunarGateGLSL=/*glsl*/`
-uniform float selenePhase;
+uniform float selenePhase,primaryPhase;
+
+// Both gates use this caustic at the opening's edge. At closure the old
+// destination is completely hidden before the linked texture changes.
+vec3 windowSeam(float r,float scale,float t,float a,vec2 image){
+  float clampDown=1.-scale;
+  float edge=abs(r-scale);
+  vec3 blue=vec3(.62,.79,.98),white=vec3(.95,.95,1.);
+  vec3 emission=vec3(0.);
+  float wave=noise(vec2(3.*a+animation*.13,18.*r-animation*.31));
+  float filaments=.64+.51*wave;
+  float seam=abs(edge-.006*(wave+.15));
+  float current=.46+1.04*clampDown+.61*aperture;
+  emission+=blue*filaments*current*(exp(-seam*273.)+.23*exp(-edge*64.));
+  if(clampDown>0.){
+    // Two steep caustics ahead of the moving seam resolve to a star-like
+    // point. Absolute angular widths prevent a full-frame white flash.
+    float crest=r-scale;
+    float fringe=.018+.009*wave;
+    float inner=exp(-abs(crest+fringe)*170.);
+    float outer=exp(-abs(crest-fringe*1.58)*134.);
+    emission+=clampDown*(vec3(.54,.37,.18)*inner+vec3(.13,.31,.57)*outer);
+    emission+=blue*.16*clampDown*exp(-edge*14.);
+    float core=1.-smoothstep(.035,.178,t);
+    float spike=exp(-abs(image.y)*540.-abs(image.x)*4.);
+    float pin=exp(-r*98.)*3.6+.48*exp(-r*26.)+.115*exp(-r*6.);
+    emission+=core*(white*(pin+.62*spike)+blue*exp(-r*8.)*.15);
+  }
+  return emission;
+}
 
 // A circular throat in the rotating frame of the lunar installation. Only
 // remap the incident ray here: planets, accretion disk and transit stations
@@ -33,8 +62,6 @@ vec3 seleneWindow(inout vec3 rd,inout bool remote){
   vec2 image=vec2(dot(delta,right),dot(delta,up));
   float a=atan(p.y,p.x+.000001);
   float edge=abs(r-scale);
-  vec3 blue=vec3(.62,.79,.98),white=vec3(.95,.95,1.);
-  vec3 emission=vec3(0.);
   if(r<scale){
     float u=r/scale;
     // Project onto the view plane, so a glancing view foreshortens the
@@ -56,25 +83,6 @@ vec3 seleneWindow(inout vec3 rd,inout bool remote){
     float bend=.065*clampDown*(1.-smoothstep(.02,.6,edge));
     rd=normalize(rd+delta*bend/max(.025,r));
   }
-  float wave=noise(vec2(3.*a+animation*.13,18.*r-animation*.31));
-  float filaments=.64+.51*wave;
-  float seam=abs(edge-.006*(wave+.15));
-  float current=.46+1.04*clampDown+.61*aperture;
-  emission+=blue*filaments*current*(exp(-seam*273.)+.23*exp(-edge*64.));
-  if(clampDown>0.){
-    // Two steep caustics ahead of the moving seam resolve to a star-like
-    // point. Absolute angular widths prevent a full-frame white flash.
-    float crest=r-scale;
-    float fringe=.018+.009*wave;
-    float inner=exp(-abs(crest+fringe)*170.);
-    float outer=exp(-abs(crest-fringe*1.58)*134.);
-    emission+=clampDown*(vec3(.54,.37,.18)*inner+vec3(.13,.31,.57)*outer);
-    emission+=blue*.16*clampDown*exp(-edge*14.);
-    float core=1.-smoothstep(.035,.178,t);
-    float spike=exp(-abs(image.y)*540.-abs(image.x)*4.);
-    float pin=exp(-r*98.)*3.6+.48*exp(-r*26.)+.115*exp(-r*6.);
-    emission+=core*(white*(pin+.62*spike)+blue*exp(-r*8.)*.15);
-  }
-  return emission;
+  return windowSeam(r,scale,t,a,image);
 }
 `

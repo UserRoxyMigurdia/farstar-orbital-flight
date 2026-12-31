@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {lunarOpacity} from './lunar-detail.js'
+import {parkedFleet} from './lunar-fleet.js'
 import {padShadow} from './landing-gear.js'
 import {createLunarYard,warmLunarYard} from './lunar-yard.js'
 import {catalog,modelOf} from '../design/earthworks/catalog.js'
@@ -330,7 +331,7 @@ function makeTethers(installation){
   }
 }
 
-export function makeFacilities(installation,retain,compact){
+export function makeFacilities(installation,retain,compact,buildHull){
   const visible=[],coarse=new Map(),detailed=new Set()
   const frustum=new T.Frustum(),projection=new T.Matrix4(),sphere=new T.Sphere()
   const light=new T.DirectionalLight()
@@ -341,7 +342,7 @@ export function makeFacilities(installation,retain,compact){
     const release=retain(mesh)
     const ground=site.lunar?mesh.children.find(o=>o.isMesh&&o.name.startsWith('Qianfan')):null
     const shadow=ground?padShadow(ground):null
-    return {mesh,render,ground,shadow,dispose(){release();render.dispose()}}
+    return {mesh,render,ground,shadow,dispose(){this.lineup?.dispose();release();render.dispose()}}
   }
   const local=new AssetCache(2,site=>build(site,true))
   const yard=facilities.find(site=>site.lunar)
@@ -402,6 +403,12 @@ export function makeFacilities(installation,retain,compact){
         light.reflection=V(0,1,0).applyQuaternion(q)
         light.intensity*=T.MathUtils.smoothstep(light.reflection.dot(light.position),-.015,.015)
         entry.mesh.userData.apronView?.(range,light,q)
+        if(buildHull&&range<17000){
+          entry.lineup??=parkedFleet(entry.mesh,retain,buildHull)
+          entry.lineup.update(f,delta.clone().negate().applyQuaternion(q.clone().invert()),light,q,focal,renderer)
+        }else if(entry.lineup){
+          entry.lineup.dispose();entry.lineup=null
+        }
       }
       const {mesh,render}=entry
       mesh.position.copy(sphere.center)

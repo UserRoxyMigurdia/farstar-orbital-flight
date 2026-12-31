@@ -9,7 +9,7 @@
 :is(#gateNotice,#localGateNotice) b{display:block;font-weight:500;margin-top:4px}
 :is(#gateNotice,#localGateNotice) small{font-size:11px;color:var(--steel);letter-spacing:.09em}
 #hud #localGateNotice{padding:7px 11px;gap:12px;font-size:13px;left:auto;right:var(--edge);transform:none}
-#localGateNotice>span:last-child{color:var(--amber);border-left:1px solid var(--line);padding:4px 0 4px 11px}
+#localGateNotice>span:nth-child(2){color:var(--amber);border-left:1px solid var(--line);padding:4px 0 4px 11px}
 #localGateNotice kbd{border:1px solid;border-radius:1px;padding:1px 4px;margin-right:7px}
 #hud:is(.counting,.detailed,:has(#targetMenu:not([hidden]))) #localGateNotice,
 body:has(#transit:not([hidden])) #localGateNotice{display:none}
@@ -20,7 +20,7 @@ body:has(#transit:not([hidden])) #localGateNotice{display:none}
 #gateBeacon i:nth-child(3){height:75%}
 #gateConnect,#gateSwitch{font-size:13px;color:var(--amber);border-left:1px solid var(--line);padding:4px 0 4px 15px}
 #gateConnect kbd,#gateConsole kbd{font:12px var(--mono);border:1px solid currentColor;padding:1px 5px;letter-spacing:0;border-radius:1px}
-#gateMeter{position:absolute;bottom:0;left:0;background:var(--amber);width:100%;height:2px;transform-origin:left}
+#gateMeter,#localGateNotice>i{position:absolute;left:0;bottom:0;left:0;background:var(--amber);width:100%;height:2px;transform-origin:left}
 body:has(#gateConsole:not([hidden])) #hud{visibility:hidden}
 #gateConsole{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;
   background:linear-gradient(90deg,transparent 36%,#02050773 100%);padding:var(--edge);

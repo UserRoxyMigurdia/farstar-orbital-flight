@@ -177,23 +177,35 @@ vec3 gateway(inout vec3 rd,inout bool remote){
   if(t<=0.)return color;
   vec3 delta=rd*t-gatePos;
   vec2 uv=vec2(dot(delta,gateRight),dot(delta,gateUp))/gateRadius;
-  float r=length(uv);
-  if(r>1.09)return color;
-  float theta=atan(uv.y,uv.x);
+  float radius=length(uv);
+  if(radius>1.09)return color;
+  float theta=atan(uv.y,uv.x+.000001);
+  float phaseDistance=abs(primaryPhase-.5);
+  float openArea=smoothstep(.045,.5,phaseDistance);
+  float collapse=1.-openArea;
+  float r=radius/max(.00001,openArea);
   float waviness=.015*(noise(uv*10.+animation*.12)-.5)+.005*sin(theta*15.-animation*.93);
   float rim=abs(r-.981+waviness*.41);
   vec3 cold=vec3(.62,.79,.97);
-  if(r<1.){
+  if(radius<openArea||collapse>0.){
     // Project onto the view tangent plane, even when the gate is oblique.
     // A foreshortened entrance must not stretch the distant black hole.
     vec3 facing=normalize(gatePos);
-    vec3 right=normalize(cross(facing,gateUp));
+    vec3 right=normalize(cross(facing,abs(dot(facing,gateUp))<.999?gateUp:gateRight));
     vec3 up=cross(right,facing);
     vec2 image=vec2(dot(delta,right),dot(delta,up))/gateRadius;
+    if(collapse>0.)color+=collapse*windowSeam(radius,openArea,phaseDistance,theta,image);
+    if(radius>=openArea){
+      float fringe=1.-smoothstep(.02,.6,radius-openArea);
+      rd=normalize(rd+delta*(.065*collapse*fringe)/(gateRadius*max(.025,radius)));
+      return color;
+    }
+    float twist=collapse*(.74+.52*r*r);
+    image=mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*image/openArea;
     vec2 bend=image*((linkID==9.?1.02:.70)+.062*r*r+.38*pow(r,8.)+waviness*r);
     float approach=1.-smoothstep(5.,500.,abs(dot(gatePos,gateNormal)));
     vec2 axis=vec2(dot(rd,right),dot(rd,up));
-    bend=mix(bend,axis/max(.4,dot(rd,facing)),approach*.92);
+    bend=mix(bend,axis/max(.4,dot(rd,facing)),approach*.92*openArea);
     vec3 farRay=onward(bend);
     if(aperture>0.){
       vec3 through=onward(coords*frame-vec2(0.,.088));
@@ -204,7 +216,7 @@ vec3 gateway(inout vec3 rd,inout bool remote){
     color+=cold*(.004+.038*pow(r,4.));
   }
   float filaments=.68+noise(vec2(theta*11.,r*32.-animation*.48));
-  color+=cold*filaments*(.31+.57*aperture)*(.91*exp(-rim*98.)+.145*exp(-rim*13.));
+  color+=openArea*cold*filaments*(.31+.57*aperture)*(.91*exp(-rim*98.)+.145*exp(-rim*13.));
   return color;
 }
 

@@ -145,7 +145,7 @@ function canopy(k){
 // separate from the visible parts to keep even the small rotaries usable.
 function dashboard(k,scene,deck,control){
   const {box,disk,tube,fastener,plate,label,metal,rubber,lamp}=k
-  const blocks=[],sticks=[]
+  const blocks=[],sticks=[],instruments=[]
   function casework(m,width,height,face,side){
     box(m,0,0,-.097,width+.014,height+.03,.163,black,.01,rubber)
     box(m,0,0,-.026,width,height,.048,lining,.008)
@@ -172,6 +172,7 @@ function dashboard(k,scene,deck,control){
       box(m,.032*j,-y+.021,.011,.013,.002,.001,j===0?0x7ebbaa:ash,0,lamp)
     }
     deck.display(m,side,face,height-.07)
+    instruments.push({m,width,y,side})
   }
   const centre=frame(origin,0,-.3,-.732,-.38)
   casework(centre,.329,.235,.279,0)
@@ -283,7 +284,24 @@ function dashboard(k,scene,deck,control){
     })
     sticks.push({s,stick,base:stick.quaternion.clone()})
   }
+  // Replaceable display hoods. Batch the three identification rails as
+  // one hardware set and keep it off the other ships' panels.
+  const rails=k.joint(origin,()=>{
+    for(const {m,width,y,side} of instruments){
+      const rail=frame(m,0,y-.002,.055)
+      box(rail,0,0,0,width-.005,.024,.005,0x252b2e,.002)
+      const code=['01    NAV','02    ATT','03    PWR'][side+1]
+      label(rail,0,0,.003,.084,.014,code,'#d8d4bf','#181c1d')
+      for(const s of both){
+        const x=s*(width*.5-.017)
+        fastener(rail,x,0,.003,.004)
+        box(rail,x-s*.018,0,.003,.007,.018,.002,0xb67f39)
+        for(let i=0;i<3;i++)box(rail,s*.082,(i-1)*.005,.003,.062,.002,.0015,0x111619,0,rubber)
+      }
+    }
+  })
   return (f,light)=>{
+    rails.visible=f.hull==='heavy'
     // The left column follows translation and the right follows the
     // attitude jets, including the counter-thrust while damping rotation.
     for(const {s,stick,base} of sticks){
