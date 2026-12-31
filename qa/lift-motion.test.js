@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {Group} from 'three'
+import {wayside} from '../src/tether-stops.js'
+import {tetherStops} from '../src/earthworks.js'
 import {itinerary,passageSeconds,rideTime,travel,walk,walkable,
   nearbyService,freightManifest,beginTransfer,moveLoad} from '../src/lift-motion.js'
 
@@ -21,6 +24,42 @@ test('reciprocal elevator journeys agree on the orbit clock and preserve the spe
     assert.ok(Math.abs(down.speed-previous.speed)<=1.81*(down.seconds-previous.seconds)+.0001)
     previous=down
   }
+})
+
+test('terminal motion integrates speed instead of snapping from rest',()=>{
+  for(const down of [false,true]){
+    for(const start of [0,rideTime-.05]){
+      const a=itinerary(start,down),b=itinerary(start+.05,down)
+      const distance=(a.speed+b.speed)*.5*(b.seconds-a.seconds)
+      assert.ok(Math.abs(Math.abs(b.height-a.height)-distance)<1e-6)
+    }
+  }
+})
+
+test('each prepared wayside station is reused in both directions and hidden outside its approach',()=>{
+  const scene=new Group()
+  let warmed=0
+  const update=wayside(scene,()=>warmed++)
+  for(let i=0;i<90;i++)update(travel)
+  assert.equal(warmed,1)
+  assert.equal(scene.children.length,tetherStops.length)
+  assert.ok(scene.children.every(g=>!g.visible))
+  const same=new Set(scene.children)
+  for(const stop of [...tetherStops.slice().reverse(),...tetherStops]){
+    update(stop.height+12)
+    const shown=scene.children.filter(g=>g.visible)
+    assert.equal(shown.length,1)
+    const [station]=shown
+    assert.ok(same.has(station))
+    assert.equal(station.position.y,-12)
+    assert.ok(station.children[0].name.startsWith(stop.code))
+    for(const mesh of station.children){
+      assert.ok(mesh.geometry.boundingSphere.radius>0)
+      assert.equal(mesh.geometry.attributes.position.count,mesh.geometry.attributes.color.count)
+      assert.ok(mesh.geometry.index.array.every(i=>i<mesh.geometry.attributes.position.count))
+    }
+  }
+  assert.equal(warmed,1)
 })
 
 test('the elevator cannot be left between stops or walked through the seals and planters',()=>{

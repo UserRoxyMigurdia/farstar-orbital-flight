@@ -152,9 +152,7 @@ void main(){
   float day=smoothstep(-.11,.25,sun.y);
   float low=1.-smoothstep(7.,115.,h);
   vec3 sky=airColor(rd,sun.y,forwardCos);
-  vec3 col=texture2D(stars,uvOf(spaceFrame*rd)).rgb*.64;
-  col=mix(col,sky,low);
-  if(sun.y>-.12||h>60.)col+=vec3(1.,.91,.71)*(smoothstep(.999973,.999995,forwardCos)+.26*pow(forwardCos,420.));
+  vec3 col=sky;
   float t=1.e6;
   if(b<0.&&disc>0.){
     t=h*(2.*R+h)/(-b+sqrt(disc));
@@ -175,6 +173,9 @@ void main(){
       col=mix(water,col,smoothstep(40.,270.,t));
       col=mix(col,sky,low*(1.-exp(-t*.045)));
     }else col=mix(col,sky,low);
+  }else{
+    if(low<1.)col=mix(texture2D(stars,uvOf(spaceFrame*rd)).rgb*.64,sky,low);
+    if(sun.y>-.12||h>60.)col+=vec3(1.,.91,.71)*(smoothstep(.999973,.999995,forwardCos)+.26*pow(forwardCos,420.));
   }
   // Composite far to near on both legs. The orbital atlas and every
   // procedural octave are resident at the port; distance selects their
@@ -259,7 +260,7 @@ void main(){
     float mist=.76*turbulence(a)+.24*turbulence(a*4.+h*.75);
     col=mix(col,vec3(.82,.87,.93)*(.09+.91*day),clamp(veil*(.77+mist*.51),0.,.95));
   }
-  if(b<0.&&tangent<280.){
+  if(low<1.&&b<0.&&tangent<280.){
     vec3 normal=normalize(vec3(0.,alt,0.)-b*rd);
     vec4 air=earthLimb(tangent,dot(normal,sun),forwardCos,-b*pixel);
     col=mix(col,col*air.a+air.rgb,1.-low);
@@ -270,7 +271,9 @@ void main(){
 export function tetherSky(scene,maps){
   const m=new T.Matrix3(),v=new T.Vector3()
   const shader=new T.ShaderMaterial({
-    depthTest:false,depthWrite:false,toneMapped:false,
+    // Draw sky after opaque geometry so early depth rejection can skip
+    // the sea and cloud layers behind floors, bulkheads and the island.
+    depthTest:true,depthWrite:false,toneMapped:false,
     uniforms:{
       weather:{value:weatherField()},veil:{value:0},
       dayMap:{value:maps.day},nightMap:{value:maps.night},cloudMap:{value:maps.cloud},stars:{value:maps.stars},
@@ -278,11 +281,11 @@ export function tetherSky(scene,maps){
       observer:{value:v},clock:{value:0},pixel:{value:0},sun:{value:new T.Vector3()}
     },
     vertexShader:`varying vec2 uvScreen;
-    void main(){uvScreen=position.xy/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);gl_Position=vec4(position.xy,.999,1.);}`,
+    void main(){uvScreen=position.xy/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);gl_Position=vec4(position.xy,1.,1.);}`,
     fragmentShader:fragment
   })
   const dome=new T.Mesh(new T.PlaneGeometry(2,2),shader)
-  dome.frustumCulled=false;dome.renderOrder=-100
+  dome.frustumCulled=false;dome.renderOrder=1000
   scene.add(dome)
   const u=shader.uniforms,matrix=new T.Matrix4()
   const equator=new T.Quaternion().setFromEuler(new T.Euler(.6,.15,.25,'YXZ')).multiply(facilityState('shuangque',0).q)

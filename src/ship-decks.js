@@ -19,18 +19,19 @@ export function ringLights(room){
   function at(x,z,height,level=1,color=0xd7ecff){
     fixtures.push({position:haloLayout.map(x,z,height,level).position,color})
   }
-  for(let z=4;z<46;z+=5)at(0,z,z<35?3.01:2.53,0)
+  for(let z=4;z<46;z+=5)at(0,z,z<35?2.57:2.14,0,z%10===4?0xffe7c8:0xd6ebff)
   at(0,6,2.76,1,0xffd5aa)
   for(const p of [spokeA,spokeB]){
-    for(let t=4;t<p.span;t+=5)at(p.x+p.dx*t,p.z+p.dz*t,2.63)
+    for(let t=4;t<p.span;t+=5)at(p.x+p.dx*t,p.z+p.dz*t,2.11)
   }
   for(let i=0;i<80;i++){
     const a=theta+i*step
     const warm=i>=30&&i<40||i>=60&&i<70
-    at(X*Math.sin(a),Z*Math.cos(a),3.09,1,warm?0xffd1a3:0xe1eeff)
+    const bio=i>=10&&i<20||i>=40&&i<50
+    at(X*Math.sin(a),Z*Math.cos(a),2.64,1,warm?0xffc18c:bio?0xe7ffda:0xe1eeff)
   }
   for(let i=0;i<4;i++){
-    const light=new PointLight(0xffffff,0,9.4)
+    const light=new PointLight(0xffffff,0,12,1.35)
     room.add(light)
     lights.push(light)
   }
@@ -42,7 +43,7 @@ export function ringLights(room){
       const {color,position,d}=fixtures[i]
       light.position.copy(position)
       light.color.setHex(color)
-      light.intensity=power*23*(1-MathUtils.smoothstep(d,end*.51,end))
+      light.intensity=power*10*(1-MathUtils.smoothstep(d,end*.51,end))
     }
   }
 }
@@ -80,6 +81,7 @@ export function flightRoom(scene,hull,compact){
     if(p?.climb)frame.position.y=p.floor
     lamp.position.set(0,Math.min(2.98,layout.ceiling(x,z,level)),0)
     lamp.intensity=p||lit?(overhead?2:8):1.5
+    room.updateInterior?.(p?.eye??frame.position)
     overhead?.(p?.eye??frame.position,p||lit?1:.25)
     player.visible=!!p?.visible
     feet.visible=player.visible&&!p.climb

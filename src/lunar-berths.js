@@ -50,10 +50,12 @@ const volumes={
   heavy:[[0,0,0,5.4,5.4,25],[0,0,0,8.4,8.4,17]],
   cargo:[[0,-1,0,8.6,10.1,23],[1,14,-16,4.7,13.6,4.6]]
 }
-export const berthBounds=[]
+export const berthBounds=[],hullBoxes={}
 for(const b of berths){
   const {hull,x,y,z,entry,site}=b
+  const boxes=hullBoxes[hull]=[]
   const add=(dx,dy,dz,halfX,halfY,halfZ)=>{
+    boxes.push({offset:new Vector3(dx,dy,dz),extent:new Vector3(halfX,halfY,halfZ)})
     berthBounds.push({hull,x:x-dx,z:z-dz,base:y+dy-halfY,height:y+dy+halfY,halfX,halfZ})
   }
   if(site.field){

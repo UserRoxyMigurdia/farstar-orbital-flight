@@ -1,3 +1,4 @@
+import {advanceGait} from './suit-gait.js'
 import {elevator,tetherStops} from './earthworks.js'
 
 // The car brakes at both terminals. Denser air limits travel speed near
@@ -75,7 +76,10 @@ export function itinerary(elapsed,down){
   const [t,s,h,v]=timetable[a],[end,last,top,speed]=timetable[b]
   const u=(clock-t)/(end-t)
   const seconds=s+(last-s)*u
-  return {height:h+(top-h)*u,speed:v+(speed-v)*u,seconds:down?passageSeconds-seconds:seconds}
+  // Integrate the interpolated speed, so the lift actually rolls to a
+  // stop instead of crossing the final interval at a constant velocity.
+  const height=h+(top-h)*u-.5*(speed-v)*(last-s)*u*(1-u)
+  return {height,speed:v+(speed-v)*u,seconds:down?passageSeconds-seconds:seconds}
 }
 
 // Both stations share the same threshold. Give the pilot room to back
@@ -115,5 +119,5 @@ export function walk(p,dx,dz,dt,room,obstacles,run){
     p.facing+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-14*dt))
   }
   p.distance+=moved
-  p.stride+=(Math.min(1,moved/Math.max(.0001,dt)/2.38)-p.stride)*(1-Math.exp(-18*dt))
+  advanceGait(p,moved,dt)
 }

@@ -1,3 +1,4 @@
+import {advanceGait,gaitBob} from './suit-gait.js'
 import {layoutOf,stepDeck} from './deck-layout.js'
 import {nearbyBerth} from './lunar-berths.js'
 import {fleet} from './harbor.js'
@@ -81,6 +82,7 @@ export function walker(hull='heavy'){
     clear()
     Object.assign(pose,{x:layout?0:-.72,z:layout?2.35:4.49,yaw:Math.PI,pitch:-.093,facing:0,first:!!layout,arm:1,
       level:0,jog:false,frame:null,
+      gait:0,pace:stepLength,runBlend:0,walkSpeed:0,
       distance:0,stride:0,clock:0,vx:0,vz:0,floor:deck.floor,upper:false,
       climb:null,grip:0,rung:0})
     update(0)
@@ -103,7 +105,7 @@ export function walker(hull='heavy'){
     const p=pose
     if(p.climb||ladderDistance()>(p.upper?1.15:1.62))return false
     p.climb={down:p.upper,s:Math.sign(p.x),x:p.x,z:p.z,facing:p.facing,yaw:p.yaw,pitch:p.pitch,t:0}
-    p.vx=p.vz=p.stride=0
+    p.vx=p.vz=p.stride=p.runBlend=p.walkSpeed=0
     clear()
     return true
   }
@@ -195,13 +197,13 @@ export function walker(hull='heavy'){
     }
     const moved=Math.hypot(dx,dz)
     p.distance+=moved
-    p.stride=damp(p.stride,dt?Math.min(1,moved/dt/1.06):0,14,dt)
+    advanceGait(p,moved,dt)
     if(moved>.0001){
       const angle=Math.atan2(dx,dz)-p.facing
       p.facing+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*15))
     }
     const {x:nx,z:nz}=p
-    const bob=Math.sin(p.distance*9.55)*p.stride
+    const bob=gaitBob(p)
     if(layout)return deckEye(p,x,z,bob,dt)
     const eyeHeight=p.floor+1.64
     if(p.first){
@@ -225,7 +227,7 @@ export function walker(hull='heavy'){
   return {pose,layout,held,reset,clear,look,stick,update,climb,ladderDistance}
 }
 
-export function deckWalk(close,audio,flight,pauseEVA,changeShip){
+export function deckWalk(close,audio,flight,pauseEVA,changeShip,parkRovers){
   const by=id=>document.getElementById(id)
   const touch=matchMedia('(pointer:coarse)').matches
   let cabin=walker()
@@ -236,6 +238,10 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
   const write=(el,value)=>{if(el.textContent!==value)el.textContent=value}
   const help=by('walkHelp'),cabinHelp=help.textContent,hatch=by('walkHatch'),actions=by('evaActions')
   const jet=by('walkJet'),gauge=jet.querySelector('b'),trigger=by('walkJump')
+  const route=by('walkRoute'),run=by('walkRun')
+  const evaHelp='W A S D　行走　　Shift　快走　　空格　助跳 · 长按喷射 · 下落减速　　E　上下车 / 回舱　　C　视角　　H　隐藏　　P　暂停'
+  const driveHelp='W / S　前进 / 倒车　　A / D　转向　　空格　刹车　　G　切换目的地　　E　停车后下车　　C　视角　　拖动　环顾　　H　隐藏　　P　暂停'
+  const hallHelp='W A S D　行走　　Shift　快走　　靠近气闸自动均压　　C　视角　　H　隐藏　　P　暂停'
   const paused=()=>!by('evaPause').hidden
   let drag=null,finger=null,jetFinger=null,waiting=false
   function clear(){
@@ -256,12 +262,14 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
     hatch.hidden=true
     ui.setAttribute('aria-label','月面行走')
     by('walkRun').setAttribute('aria-pressed','false')
-    help.textContent='W A S D　行走 / 喷射转向　　Shift　快走　　空格　助跳 · 长按喷射 · 下落再按住减速　　E　回舱　　C　视角　　H　隐藏　　P　暂停'
+    help.textContent=evaHelp
     camera()
     audio.latch()
   }
   function cabinUI(){
-    ui.classList.remove('surface','riding')
+    ui.classList.remove('surface','riding','driving')
+    route.hidden=true
+    run.hidden=false
     actions.hidden=!cabin.layout
     jet.hidden=trigger.hidden=true
     by('walkRun').setAttribute('aria-pressed','false')
@@ -278,8 +286,16 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
     return Math.hypot(x-p.x,z-p.z)<1.52
   }
   function ascend(){
-    if(waiting)return
+    if(waiting||paused())return
     if(w.pose.outside){
+      if(w.pose.car||w.pose.nearCar&&!w.pose.canBoard){
+        if(!w.vehicle())return
+        clear()
+        if(!w.pose.car)parkRovers?.(w.parking())
+        run.setAttribute('aria-pressed','false')
+        audio.latch()
+        return
+      }
       const previous=w.pose,berth=flight.canSwap&&nearbyBerth(flight,previous)
       if(berth&&!berth.ready){
         previous.yaw=berth.aim
@@ -342,7 +358,7 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
     pauseEVA(false)
   }
   function toggleRun(){
-    if(!w.pose.outside&&!cabin.layout)return
+    if(w.pose.car||!w.pose.outside&&!cabin.layout)return
     w.pose.jog=!w.pose.jog
     by('walkRun').setAttribute('aria-pressed',String(w.pose.jog))
   }
@@ -361,6 +377,7 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
       case 'KeyP':suspend();break
       case 'KeyH':ui.classList.toggle('clean');break
       case 'KeyC':swap();break
+      case 'KeyG':w.aim?.();break
       case 'KeyE':ascend();break
       default:w.held.add(e.code)
     }
@@ -383,7 +400,7 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
   // Mobile browsers can suppress the synthetic click following a two-finger
   // gesture. Handle a direct tap even while the other thumb holds the pad.
   for(const [id,action] of [['walkView',swap],['walkBack',goBack],['walkLadder',ascend],
-    ['walkHatch',enterMoon],['walkRun',toggleRun],['resumeEVA',resume]]){
+    ['walkHatch',enterMoon],['walkRun',toggleRun],['walkRoute',()=>w.aim?.()],['resumeEVA',resume]]){
     const button=by(id)
     button.addEventListener('touchstart',e=>{
       e.preventDefault()
@@ -418,8 +435,39 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
     if(finger===e.pointerId){finger=null;knob.style.transform='';w.stick(0,0)}
     if(drag?.id===e.pointerId)drag=null
   })
+  function directions(p){
+    const target=p.waypoint
+    route.hidden=!target||p.airborne||!!p.lockStatus
+    if(route.hidden)return
+    const a=target.turn
+    const arrow=Math.abs(a)<.11?'↑':Math.abs(a)>2.85?'↓':a>0?'←':'→'
+    const range=target.range<1000?Math.round(target.range)+' m':(target.range/1000).toFixed(1)+' km'
+    const hint=touch?p.car?'切换  ':'朝向  ':'G  '
+    const arrived=p.car&&!p.returnRoute&&target.range<6
+    write(route,hint+(arrived?'A-03　已到下客区':arrow+'  '+target.label+'  '+range))
+    route.title=p.car?'切换飞船 / A-03 目的地 (G)':'转向月球车或基地入口 (G)'
+  }
+  function driving(p){
+    const car=p.car,v=Math.abs(car.speed)
+    const stop=v*v/3.1,goal=p.waypoint
+    const approach=goal&&Math.abs(goal.turn)<.2&&car.speed>2&&goal.range<stop+5
+    const warn=p.notice||approach&&!car.brake
+    write(by('walkShip'),'QF  /  LRV '+car.id)
+    write(by('walkState'),v<.03?'驻车':car.brake?'制动':car.speed<0?'倒车':'行驶')
+    write(by('walkSpeed'),(v*3.6).toFixed(1)+' km/h')
+    write(trigger,'按住刹车')
+    trigger.setAttribute('aria-pressed',String(car.brake))
+    write(back,'下车')
+    back.title='停稳后下车 (E)'
+    const stopped=v<=.22&&!p.notice
+    ladder.hidden=!stopped;guide.hidden=stopped
+    write(ladder,'下车')
+    guide.classList.toggle('alert',!!warn)
+    write(guide,p.notice||(warn?'接近目标　请刹车':'制动距离约 '+Math.ceil(stop)+' m'))
+  }
   function outdoors(dt,time){
     const p=w.pose,before=p.stage,foot=p.foot
+    const {outer,inner}=p.apron
     p.aspect=innerWidth/innerHeight
     if(!paused())w.update(dt)
     if(p.stage==='inside'){
@@ -434,11 +482,23 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
       update(0,time)
       return
     }
-    if(p.stage!==before)audio.latch()
-    if(p.foot!==foot&&!document.hidden&&document.hasFocus())audio.surfaceStep?.(p.foot,p.land)
+    if(p.stage!==before||outer&&!p.apron.outer||inner&&!p.apron.inner)audio.latch()
+    const indoors=p.inHall||p.inLock
+    if(p.foot!==foot&&!document.hidden&&document.hasFocus()){
+      if(indoors)audio.footfall(p.foot)
+      else audio.surfaceStep?.(p.foot,p.land)
+    }
     const walking=p.stage==='walk',field=p.site.field
-    ui.classList.toggle('riding',!walking)
-    actions.hidden=jet.hidden=!walking
+    ui.classList.toggle('riding',!walking&&!p.car)
+    ui.classList.toggle('driving',!!p.car)
+    actions.hidden=!walking&&!p.car
+    jet.hidden=!walking||indoors
+    trigger.hidden=indoors
+    run.hidden=!!p.car
+    directions(p)
+    write(help,p.car?driveHelp:indoors?hallHelp:evaHelp)
+    write(by('walkTime'),'MET '+time)
+    if(p.car)return driving(p)
     if(walking){
       const gap=Math.max(0,p.floor-p.groundHeight),fall=p.airborne&&p.vy<0
       jet.classList.toggle('active',p.thrust>0)
@@ -451,11 +511,24 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
       if(trigger.getAttribute('aria-pressed')!==active)trigger.setAttribute('aria-pressed',active)
     }
     write(by('walkShip'),flight.callsign+'　/　EVA')
-    write(by('walkState'),walking?(flight.landed.pad&&Math.hypot(p.x,p.z)<450?'千帆　月面':'Luna　月面'):
+    write(by('walkState'),walking?p.zone||(flight.landed.pad&&Math.hypot(p.x,p.z)<450?'千帆　月面':'Luna　月面'):
       p.stage==='lower'?(p.travel<.7?'气闸泄压':field?'反重力下行':'升降台下降'):
         field?'反重力上行':'气闸回收')
-    write(by('walkTime'),'MET '+time)
     write(by('walkSpeed'),walking?Math.hypot(p.vx,p.vz,p.vy).toFixed(1)+' m/s':Math.max(0,p.height-p.base).toFixed(1)+' m')
+    if(p.nearCar&&!p.canBoard){
+      write(back,'上车')
+      back.title='驾驶月球车 (E)'
+      ladder.hidden=false;guide.hidden=true
+      write(ladder,'驾驶月球车　LRV '+p.nearCar.id)
+      return
+    }
+    if(indoors||p.lockStatus){
+      write(back,'朝向飞船')
+      back.title='朝向飞船 (E)'
+      ladder.hidden=true;guide.hidden=!p.lockStatus
+      if(p.lockStatus)write(guide,'A-03　/　'+p.lockStatus)
+      return
+    }
     const berth=flight.canSwap&&nearbyBerth(flight,p)
     if(berth){
       const craft=fleet[berth.hull]
@@ -517,12 +590,12 @@ export function deckWalk(close,audio,flight,pauseEVA,changeShip){
       if(w.pose.outside)return outdoors(0,time)
     }
     write(back,'返回驾驶')
-    const step=Math.floor(p.distance/stepLength),rung=Math.floor(p.rung)
+    const step=Math.floor(p.gait),rung=Math.floor(p.rung)
     p.aspect=innerWidth/innerHeight
     w.update(dt)
     if(!document.hidden&&document.hasFocus()){
       if(p.climb&&Math.floor(p.rung)!==rung)audio.footfall(rung+1)
-      else if(!p.climb&&p.distance>=(step+1)*stepLength)audio.footfall(step+1)
+      else if(!p.climb&&Math.floor(p.gait)>step)audio.footfall(Math.floor(p.gait))
     }
     const layout=cabin.layout
     write(by('walkShip'),flight.callsign+'　/　'+(p.climb?'检修梯':layout?layout.zone(p.x,p.z,p.level):p.upper?'02 检修廊':'01 主甲板'))

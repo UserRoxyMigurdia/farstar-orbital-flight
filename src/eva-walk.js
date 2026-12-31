@@ -1,7 +1,9 @@
 import {Vector3,Quaternion,MathUtils} from 'three'
 import {luna,terrainClearance,skidHeight} from './lunar.js'
-import {yardBounds,stationBounds} from './lunar-layout.js'
-import {berthBounds} from './lunar-berths.js'
+import {yardBounds,stationBounds,stationHull} from './lunar-layout.js'
+import {terminalFixtures} from './terminal-access.js'
+import {apronVisit} from './apron-visit.js'
+import {berthBounds,hullBoxes} from './lunar-berths.js'
 import {legs} from './landing-gear.js'
 import {fieldFloor} from './eva-gravity.js'
 import {lunarRocks} from './lunar-rocks.js'
@@ -21,8 +23,8 @@ const up=V(0,1,0)
 export function moonWalk(f,site){
   const {orientation,offset}=f.landed
   const nearby=berthBounds.filter(b=>b.hull!==f.hull)
-  const fixtures=[...stationBounds,...nearby]
-  const obstacles=[...yardBounds,...nearby]
+  const fixtures=[...stationBounds,...terminalFixtures,...nearby]
+  const obstacles=[...yardBounds.filter(b=>!stationHull.includes(b)),...terminalFixtures,...nearby]
   const centre=offset.clone(),vertical=centre.clone().normalize()
   const toMoon=new Quaternion().setFromUnitVectors(up.clone().applyQuaternion(orientation),vertical).multiply(orientation)
   const frame=orientation.clone().invert().multiply(toMoon),fromShip=frame.clone().invert()
@@ -63,11 +65,16 @@ export function moonWalk(f,site){
   let stickX=0,stickY=0,returnFrom
   const held=new Set()
   function clear(){held.clear();stickX=stickY=0}
+  const visit=apronVisit(f,p,toMoon,blocked,clear)
   function stick(x,y){
     const length=Math.max(1,Math.hypot(x,y))
     stickX=x/length;stickY=y/length
   }
   function look(dx,dy){
+    if(p.car){
+      if(dx||dy)visit.look(dx,dy)
+      return
+    }
     if(p.stage!=='walk')return
     p.yaw-=dx
     p.pitch=clamp(p.pitch-dy,-1.21,1.15)
@@ -81,6 +88,10 @@ export function moonWalk(f,site){
       return false
     }
     body.set(x,y,z).applyQuaternion(frame)
+    if(height>2)for(const {offset:o,extent:e} of hullBoxes[f.hull]){
+      if(Math.abs(body.x-o.x)<e.x+r&&Math.abs(body.z-o.z)<e.z+r&&
+        body.y<o.y+e.y&&body.y+height>o.y-e.y)return true
+    }
     const a=body.x-site.x,b=Math.abs(body.z-site.z)
     // Lift rails and pad feet. The open end of the lift faces starboard.
     if(a<1.08+r&&a> -1.23-r&&b<1+r)return true
@@ -93,11 +104,13 @@ export function moonWalk(f,site){
   function blocked(x,z,y,r,height=0){
     if(rocks.blocked(x,y,z,r)||equipment(x,z,y,r,height))return true
     sample.set(x,y,z).applyQuaternion(toMoon).add(centre)
-    if(sample.y<0||Math.abs(sample.x)>22000||Math.abs(sample.z)>22000)return false
+    if(sample.y<0)return false
+    const level=sample.y-luna.radius
+    if(visit.solid(sample.x,sample.z,level,r,height))return true
+    if(Math.abs(sample.x)>22000||Math.abs(sample.z)>22000)return false
     for(const part of obstacles){
       if(Math.abs(sample.x-part.x)>part.halfX+r||Math.abs(sample.z-part.z)>part.halfZ+r)continue
-      const level=sample.y-luna.radius
-      if(level+1.92>part.base+.0001&&level<part.height-.0001)return true
+      if(level+(height||r)>part.base+.0001&&level<part.height-.0001)return true
     }
     return false
   }
@@ -111,8 +124,10 @@ export function moonWalk(f,site){
       if(chord>0&&p.floor<c.y)roof=Math.min(roof,c.y-Math.sqrt(chord)-1.92)
     }
     sample.set(p.x,p.floor,p.z).applyQuaternion(toMoon).add(centre)
-    if(sample.y<0||Math.abs(sample.x)>330||Math.abs(sample.z)>330)return y
+    if(sample.y<0)return y
     const level=sample.y-luna.radius
+    y=Math.max(y,p.floor+visit.roof(sample.x,sample.z,level)-level)
+    if(Math.abs(sample.x)>330||Math.abs(sample.z)>330)return y
     for(const b of fixtures){
       if(Math.abs(sample.x-b.x)>b.halfX+.36||Math.abs(sample.z-b.z)>b.halfZ+.36)continue
       if(level>=b.height-.0001)y=Math.max(y,p.floor+b.height-level)
@@ -128,7 +143,7 @@ export function moonWalk(f,site){
   }
   let pulse=0,boost=0
   function jump(){
-    if(p.stage!=='walk'||p.land>.35)return
+    if(p.stage!=='walk'||p.land>.35||p.inLock||p.inHall)return
     if(p.airborne){
       if(p.vy<0)p.braking=true
       return
@@ -225,6 +240,10 @@ export function moonWalk(f,site){
     const axis=(a,b)=>Number(held.has(a))-Number(held.has(b))
     look(axis('ArrowRight','ArrowLeft')*dt*1.9,axis('ArrowDown','ArrowUp')*dt*1.36)
     const forward=axis('KeyW','KeyS')-stickY,side=axis('KeyD','KeyA')+stickX
+    if(p.car){
+      visit.drive(dt,forward,-side,held.has('Space')||held.has('JetTouch'))
+      return
+    }
     const c=Math.cos(p.yaw),s=Math.sin(p.yaw)
     const fast=held.has('ShiftLeft')||held.has('ShiftRight')||p.jog
     const speed=(fast?3.35:1.68)/Math.max(1,Math.hypot(side,forward))
@@ -295,6 +314,7 @@ export function moonWalk(f,site){
   }
   let extension=1
   function camera(dt){
+    if(p.car){visit.camera();return}
     const s=Math.sin(p.yaw),c=Math.cos(p.yaw),a=p.airborne?0:p.stride
     const eye=p.floor+1.64+.021*a*Math.sin(p.gait*2*Math.PI)-.079*p.land
     p.visible=!p.first
@@ -327,15 +347,18 @@ export function moonWalk(f,site){
     while(dt>1e-8){
       const d=Math.min(1/60,dt)
       p.clock+=d
-      if(p.stage==='walk')move(d)
-      else if(p.stage!=='inside')ride(d)
+      if(p.stage==='walk'||p.car){
+        visit.access(d)
+        move(d)
+      }else if(p.stage!=='inside')ride(d)
       dt-=d
     }
-    p.groundHeight=underfoot(ground(p.x,p.z))
+    p.groundHeight=p.car?p.floor:underfoot(ground(p.x,p.z))
     rocks.update(p.x,p.groundHeight,p.z)
     p.range=Math.hypot(p.x-home.x,p.z-home.z)
     // Aim at the open side so the rails cannot trap a returning walker.
     p.bearing=turn(p.yaw,Math.atan2(p.x-door.x,p.z-door.z))
+    visit.locate()
     body.set(p.x,p.floor,p.z).applyQuaternion(frame)
     p.canBoard=p.stage==='walk'&&!p.airborne&&(field?p.range<=site.radius:
       p.range<=4.25&&body.x>=site.x+1.1)
@@ -352,5 +375,11 @@ export function moonWalk(f,site){
     update(0)
     return board()
   }
-  return {pose:p,held,stick,look,update,clear,jump,board,ground,beginBoarding}
+  function vehicle(){
+    const changed=p.car?visit.leave():visit.enter()
+    if(changed)update(0)
+    return changed
+  }
+  return {pose:p,held,stick,look,update,clear,jump,board,ground,beginBoarding,
+    vehicle,aim:visit.aim,parking:visit.parking}
 }

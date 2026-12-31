@@ -247,8 +247,8 @@ export function buildShipPassage(f,station){
   berthedCockpit(cockpit,f)
   const k=cabinKit(group),heavy=f.heavy
   const layout=layoutOf(f.hull)
-  if(heavy)interiorOf(cockpit,f.hull,true)
-  else{
+  const interior=heavy?interiorOf(cockpit,f.hull,true):null
+  if(!heavy){
     const seat=cabinKit(cockpit)
     pilotSeat(seat)
     seat.build()
@@ -274,7 +274,9 @@ export function buildShipPassage(f,station){
   }
   function update(p,dt=0){
     gate.update(p,dt)
-    ceiling?.(p.deck?.pose.eye??cockpit.position,.7)
+    const eye=p.deck?.pose.eye??cockpit.position
+    interior?.updateInterior?.(eye)
+    ceiling?.(eye,.7)
   }
   update(start,0)
   function dispose(){

@@ -826,7 +826,7 @@ export async function createWorld(canvas,flight){
       sun.position.sub(sun.target.position)
       sun.target.position.setScalar(0)
     }
-    facilities.draw(f,renderer,camera,sun,scene.environment,canvas.height,moon)
+    facilities.draw(f,renderer,camera,sun,scene.environment,canvas.height,moon,walk?.apron)
     transfer.finish(renderer,camera)
     if(outside)eva.finish(renderer,camera)
     if(f.body==='earth'&&!f.arrival&&f.p.length()<20000)renderStation(renderer,camera,sun,scene.environment,false)
@@ -862,6 +862,7 @@ export async function createWorld(canvas,flight){
   }
   return {draw,feel,cabinControl,view:liveView,renderer,load:sky.load,prepareYard(){sky.prepareMoon();return facilities.prepareYard()},pointsAtGate,pickContact,reset(){feel.reset();autoMoonCamera=false;followed=flight.mark==='moon'&&flight.aligning;framing=prior=limbProgress=0;Object.assign(liveView,defaultView())},
     earthMaps:sky.earthMaps,
+    get resolutionScale(){return scale},
     resolution(value){scale=value;resize()},
     get residency(){return {ships:ships.size,ports:ports.size,contacts:!!contacts}}}
 }

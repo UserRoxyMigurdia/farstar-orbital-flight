@@ -49,17 +49,25 @@ function finish(){
   map.anisotropy=4
   return map
 }
-export function cabinKit(scene){
+export function cabinKit(scene,modular=false){
   const map=finish()
+  // Reuse the unit box for the large prefabricated cabin sections.
+  const cube=modular?new T.BoxGeometry():null
   const paint=(metalness,roughness)=>new T.MeshStandardMaterial({
     vertexColors:true,map,metalness,roughness,bumpMap:map,bumpScale:.00031,roughnessMap:map})
   const enamel=paint(.36,.77),metal=paint(.84,.44),rubber=paint(.08,1)
   const lamp=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false})
-  const stamps=canvas(2048,1024),inkMap=new T.CanvasTexture(stamps.canvas)
-  inkMap.colorSpace=T.SRGBColorSpace;inkMap.anisotropy=4
-  const ink=new T.MeshStandardMaterial({map:inkMap,transparent:true,depthWrite:false,
-    vertexColors:true,metalness:.12,roughness:.74,emissiveMap:inkMap,emissive:0x464644})
-  let left=0,top=0,rowHeight=0
+  let stamps,ink,left,top,rowHeight
+  const pages=new Set()
+  function newSheet(){
+    stamps=canvas(2048,1024)
+    const inkMap=new T.CanvasTexture(stamps.canvas)
+    inkMap.colorSpace=T.SRGBColorSpace;inkMap.anisotropy=4
+    ink=new T.MeshStandardMaterial({map:inkMap,transparent:true,depthWrite:false,
+      vertexColors:true,metalness:.12,roughness:.74,emissiveMap:inkMap,emissive:0x464644})
+    pages.add(ink)
+    left=top=rowHeight=0
+  }
   const labels=new Map()
   let batches=new Map()
   const color=new T.Color(),pt=V(),n=V(),normal=new T.Matrix3()
@@ -78,12 +86,17 @@ export function cabinKit(scene){
       const k=material===enamel&&Math.max(Math.abs(ns.getX(i)),Math.abs(ns.getY(i)),Math.abs(ns.getZ(i)))<.985?1.5:1
       b.color.push(color.r*k,color.g*k,color.b*k)
       if(uv)b.uv.push(uv.x+tex.getX(i)*uv.w,uv.y+tex.getY(i)*uv.h)
-      else b.uv.push(pt.x*3.5+pt.z*2.1,pt.y*3.5+pt.z*1.7)
+      else if(modular){
+        const x=Math.abs(n.x),y=Math.abs(n.y),z=Math.abs(n.z)
+        if(y>=x&&y>=z)b.uv.push(pt.x,pt.z)
+        else b.uv.push(x>z?pt.z:pt.x,pt.y)
+      }else b.uv.push(pt.x*3.5+pt.z*2.1,pt.y*3.5+pt.z*1.7)
     }
     if(geo.index)for(const value of geo.index.array)b.index.push(base+value)
     else for(let i=0;i<p.count;i++)b.index.push(base+i)
   }
   function box(m,x,y,z,w,h,d,hex,r=0,mat){
+    if(cube&&!r&&w>0&&h>0&&d>0)return part(frame(m,x,y,z).scale(V(w,h,d)),cube,hex,mat)
     part(frame(m,x,y,z),r?new RoundedBoxGeometry(w,h,d,1,r):new T.BoxGeometry(w,h,d),hex,mat)
   }
   const discs=new Map()
@@ -108,19 +121,21 @@ export function cabinKit(scene){
   function label(m,x,y,z,w,h,text,color='#dedcce',bg=''){
     const key=text+color+bg+Math.round(100*w/h)
     if(!labels.has(key)){
-      const H=h>.8?160:h>.2?80:40,W=Math.max(24,Math.round(H*w/h))
+      const H=h>.8?160:h>.2?80:40,W=Math.min(2044,Math.max(24,Math.round(H*w/h)))
+      if(!ink)newSheet()
       if(left+W+4>2048){top+=rowHeight+4;left=rowHeight=0}
-      if(top+H+4>1024)throw Error('Cabin label sheet full')
+      if(top+H+4>1024)newSheet()
       const x0=left+2,y0=top+2
       if(bg){stamps.fillStyle=bg;stamps.fillRect(x0,y0,W,H)}
       stamps.fillStyle=color
       stamps.textAlign='center';stamps.textBaseline='middle'
       stamps.font='bold '+Math.round(H*.85)+'px Consolas,"Microsoft YaHei",sans-serif'
       stamps.fillText(text,x0+W/2,y0+H*.54,W-4)
-      labels.set(key,{x:x0/2048,y:1-(y0+H)/1024,w:W/2048,h:H/1024})
+      labels.set(key,{ink,x:x0/2048,y:1-(y0+H)/1024,w:W/2048,h:H/1024})
       left+=W+4;rowHeight=Math.max(rowHeight,H)
     }
-    part(frame(m,x,y,z),new T.PlaneGeometry(w,h),0xffffff,ink,labels.get(key))
+    const tile=labels.get(key)
+    part(frame(m,x,y,z),new T.PlaneGeometry(w,h),0xffffff,tile.ink,tile)
   }
   function joint(m,construct){
     const parent=batches,group=new T.Group()
@@ -139,8 +154,9 @@ export function cabinKit(scene){
         g.setAttribute(name,new T.Float32BufferAttribute(b[name],name==='uv'?2:3))
       g.setIndex(b.index)
       const mesh=new T.Mesh(g,material)
-      mesh.castShadow=mesh.receiveShadow=material!==ink&&material!==lamp
-      mesh.renderOrder=material===ink?2:0
+      const decal=pages.has(material)
+      mesh.castShadow=mesh.receiveShadow=!decal&&material!==lamp&&!(modular&&(material.transparent||material.isMeshBasicMaterial))
+      mesh.renderOrder=decal?2:0
       container.add(mesh)
     }
     batches.clear()

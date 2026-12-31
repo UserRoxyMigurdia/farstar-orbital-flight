@@ -686,6 +686,12 @@ body:not(.heavy) #deckButton,body[data-region=passage] #deckButton{display:none}
 #walk.surface #walkGuide{padding:8px 13px;display:inline-block}
 #walk.surface #walkBack{color:#ffda98}
 #walk.surface.riding :is(#walkPad,#walkBack){visibility:hidden}
+#walk #walkRoute{position:absolute;top:97px;left:var(--edge);padding:8px 10px;
+  background:#080f14d9;border-left:2px solid #dfa65d;color:#f2d39e;font:12px var(--mono)}
+#walk #walkRoute:hover{background:#18242b}
+#walk.surface.driving #walkRoute{top:58px}
+#walk.surface.driving #walkGuide{border-left-color:#8ebcc9;color:#d4eaee}
+#walk.surface.driving #walkGuide.alert{border-left-color:#ff774a;color:#ffd49c}
 #walkJet{position:absolute;left:var(--edge);top:58px;display:grid;grid-template-columns:auto 86px 4ch;
   align-items:center;gap:0 10px;padding:6px 10px;border-left:2px solid #b0bec2;
   background:#070e14d9;font:12px/1.5 var(--mono);letter-spacing:.04em;pointer-events:none}
@@ -695,6 +701,8 @@ body:not(.heavy) #deckButton,body[data-region=passage] #deckButton{display:none}
 #walkJet.active{color:#ffcc87;border-color:currentColor}
 #walkAltitude{grid-column:1/-1;white-space:pre;color:#dee7e9}
 @media(max-width:860px){
+  #walk #walkRoute{top:114px}
+  #walk.surface.driving #walkRoute{top:76px}
   #walkJet{top:76px;grid-template-columns:auto 70px 4ch}
 }
 #evaActions{display:none}

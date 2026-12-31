@@ -130,6 +130,12 @@ export function pilot(f,op,args,held){
     case 'depart': return departElevator(f)
     case 'leave': return f.leaveSeat()
     case 'seat': return f.takeSeat()
+    // Only parking is authoritative in flight. Wheel motion and suspension
+    // stay with EVA on the render thread between embark and disembark.
+    case 'parkRovers':
+      if(!f.landed||!f.unattended)return false
+      f.parkedRovers=args[0]
+      return true
     case 'notify': return f.notify(...args)
     case 'damper':
       f.cancelAlign()

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {origin,frame,cabinKit} from './cabin-kit.js'
 import {stepLength} from './deck-walk.js'
+import {deckFoot} from './suit-gait.js'
 
 const bone=0xc6c2b6,slate=0x444b50,black=0x222a2e,seal=0x11171c,
   orange=0xad451c,grey=0x949695,brass=0x9c7750,canvas=0xa8a292,webbing=0x605c50
@@ -398,8 +399,8 @@ function buildSuit(){
   return {player:root,operator:other}
 }
 
-// Distance, rather than frame time, sets cadence. During stance each boot
-// remains flat on the deck. Solve the two segments back from the ankle.
+// Distance, rather than frame time, sets cadence. Solve the two segments
+// back from the boot contact patch, including the heel and toe pivots.
 export function animateSuit(root){
   const get=name=>root.getObjectByName(name)
   const chest=get('chest'),head=get('helmet')
@@ -421,7 +422,9 @@ export function animateSuit(root){
     const vy=clamp((p.vy||0)*.6,-1,1),apex=flight*(1-vy*vy)
     const lunar=moon&&p.stage==='walk'&&p.pace>0
     const a=p.stride*(1-flight)
-    const phase=lunar?(p.gait/2+.25)%1:p.distance/(stepLength*2)%1
+    const deck=!moon&&!working&&!p.climb&&!p.grip&&p.pace>0
+    const run=deck?p.runBlend:0
+    const phase=deck?p.gait/2%1:lunar?(p.gait/2+.25)%1:p.distance/(stepLength*2)%1
     const angle=phase*2*pi
     const grip=p.grip||0
     const sin=Math.sin(p.facing),cos=Math.cos(p.facing)
@@ -429,25 +432,38 @@ export function animateSuit(root){
     const rise=clamp(sx*sin+sz*cos,-.54,.54),across=clamp(sx*cos-sz*sin,-.54,.54)
     // The heavy oxygen pack trails a change in direction. Resolve velocity
     // in body axes and damp the response, never the ground trajectory.
-    const pace=Math.hypot(p.vx||0,p.vz||0),elapsed=Math.min(Math.max(dt,0),.25)
-    if(dt<0||!lunar){
+    const pace=deck?p.walkSpeed:Math.hypot(p.vx||0,p.vz||0),elapsed=Math.min(Math.max(dt,0),.25)
+    if(dt<0||dt>.4||!lunar&&!deck){
       forward=turn=0
     }else if(dt>0){
       const yaw=Math.atan2(Math.sin(p.facing-course),Math.cos(p.facing-course))
       const accel=clamp((pace-speed)/dt,-3,4)
-      forward=damp(forward,.021*accel+rise*.19+.032*pace,6,elapsed)
-      turn=damp(turn,clamp(yaw/dt,-2,2)*.059*a,8,elapsed)
+      const lean=deck?.012*accel+.116*run:.021*accel+rise*.19+.032*pace
+      forward=damp(forward,lean,deck?10:6,elapsed)
+      turn=damp(turn,clamp(yaw/dt,-2,2)*(.059+.02*run)*a,8,elapsed)
     }
     course=p.facing;speed=pace
     const rest=(1-a)*(1-grip)*(1-flight)
-    const load=lunar?-Math.sin(angle)*a:0
+    const load=deck?-Math.sin(angle+.8*run)*a:lunar?-Math.sin(angle)*a:0
     let height=.925-a*(.019+.056*Math.cos(angle)**2)-.117*grip-.129*landing-.038*apex
+    if(deck){
+      // Walking is highest over the planted foot. A run compresses there
+      // instead, then both feet leave the floor as the hips reach the apex.
+      const walk=.892-.023*Math.cos(2*angle-.42)
+      const sprint=.853-.032*Math.cos(2*angle-1.42)
+      height=lerp(.925,lerp(walk,sprint,run),a)
+    }
     for(const leg of limbs){
       const {s}=leg,cycle=(phase+(s===1?.5:0))%1,u=2*cycle-1
       leg.reach=s*Math.cos((p.rung||0)*pi)
       let walking=u<0?stepLength*(.5-2*cycle):-stepLength*.5*Math.cos(pi*u)
       let lifted=u<0?0:.106*a*Math.sin(pi*u)**2
-      if(lunar){
+      leg.tilt=0
+      if(deck){
+        deckFoot(leg,2*cycle,p.pace,run,a)
+        walking=leg.step
+        lifted=leg.lift
+      }else if(lunar){
         // The stamped boot passes below the hip at each whole step. The
         // stride grows into a bound without stretching either leg.
         const offset=(cycle+.25)%1*2-1
@@ -468,29 +484,35 @@ export function animateSuit(root){
     root.rotation.y=p.facing
     const lean=(working?.112:.047)+a*(moon?.058:.073)+.172*landing+.04*apex+forward
     const breathe=.005*Math.sin(t*1.57)+.003*Math.sin(t*.6)
-    chest.rotation.set(lean+.112*grip+breathe*rest,.099*Math.cos(angle)*a+turn*.62,
+    const twist=deck?-(.067+.088*run)*Math.cos(angle-.16):.099*Math.cos(angle)
+    chest.rotation.set(lean+.112*grip+breathe*rest,twist*a+turn*.62,
       .009*Math.sin(t*1.6)+a*.026*Math.sin(angle)-turn-.038*load+.097*across)
     chest.position.y=.002*Math.sin(t*2.4)
-    chest.position.x=.014*load+.008*rest*Math.sin(t*.78)
+    chest.position.x=(deck?.022-.011*run:.014)*load+.008*rest*Math.sin(t*.78)
     const bearing=(p.yaw??p.facing-pi)+pi-p.facing
     const glance=clamp(Math.atan2(Math.sin(bearing),Math.cos(bearing)),-.56,.56)
     head.rotation.set((working?.26:clamp(-(p.pitch??0)*.5-lean*.78,-.29,.34))+.017*Math.sin(t*1.8)+.028*landing,
-      working?.106*Math.sin(.86*t):glance+.036*rest*Math.sin(t*.78),
+      working?.106*Math.sin(.86*t):glance+.036*rest*Math.sin(t*.78)-(deck?.76*chest.rotation.y:0),
       -.63*chest.rotation.z)
-    for(const {s,hip,knee,boot,arm,elbow,step,lift,reach} of limbs){
+    for(const {s,hip,knee,boot,arm,elbow,step,lift,reach,tilt} of limbs){
       const drop=height-.114-lift,d=clamp(Math.hypot(step,drop),.009,.8259)
       const bend=Math.acos((d*d-.409**2-.417**2)/(2*.409*.417))
       hip.rotation.x=-Math.atan2(step,drop)-Math.atan2(.417*Math.sin(bend),.409+.417*Math.cos(bend))
       knee.rotation.x=bend
-      boot.rotation.x=-hip.rotation.x-bend-Math.atan(rise)+.174*flight*vy+.18*floating
+      boot.rotation.x=tilt-hip.rotation.x-bend-Math.atan(rise)+.174*flight*vy+.18*floating
       boot.rotation.z=Math.atan(across)
       const touch=working&&s>0?.5+.5*Math.sin(t*.7):0
       const sway=rest*(.013*Math.sin(t*1.12+s)+.011*Math.sin(t*1.77+s))+.083*floating*Math.sin(t*1.41+s)
-      const swing=.074-(moon?.345:.28)*s*a*Math.cos(angle)+.046*s+sway
+      // Counter-swing against the legs. The forearm trails the shoulder
+      // on recovery and folds closer to the chest on the drive forward.
+      const pump=s*Math.cos(angle-.12)
+      const swing=deck?.074+.038*a*run-(.36+.441*run)*a*pump+.024*s+sway:
+        .074-(moon?.345:.28)*s*a*Math.cos(angle)+.046*s+sway
       const balance=flight*(.33+.081*s)+.16*apex+.128*landing+.09*Math.abs(across)+Math.abs(turn)
       arm.rotation.set(working?-.53-touch*.69:swing-.36*flight-.24*landing-.29*forward,
-        s*.027*a,s*((working?.055:.139)+balance+sway))
+        s*a*(.027-.117*run*pump),s*((working?.055:.139)+balance+sway+.037*run*a))
       elbow.rotation.x=working?-.922+.042*Math.sin(2*t+s)-touch*.07:-.432-.25*a-.284*flight+.066*s+sway
+      if(deck)elbow.rotation.x-=run*a*(.693+.274*s*Math.cos(angle-.43))
       if(grip){
         arm.rotation.x=lerp(arm.rotation.x,-1.368+.52*reach,grip)
         elbow.rotation.x=lerp(elbow.rotation.x,-1.57-.42*reach,grip)

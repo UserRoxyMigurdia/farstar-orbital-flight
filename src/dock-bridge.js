@@ -118,11 +118,16 @@ export function dockBridge(scene){
   // Behind the forward airlock use the same controller as free flight.
   // Only mapped metres enter station space. The far half of the ring has
   // negative local coordinates, which must never trigger a lift or a door.
+  function transferStride(to,from){
+    to.distance=from.distance;to.facing=from.facing;to.stride=from.stride
+    to.gait=from.gait;to.pace=from.pace;to.runBlend=from.runBlend;to.walkSpeed=from.walkSpeed
+  }
   function walkDeck(p,dx,dz,dt,run){
     if(!cabin.layout||(!p.deck&&p.z<origin+3.83))return false
     if(!p.deck){
       p.deck=walker(hull)
-      Object.assign(p.deck.pose,{x:p.x,z:p.z-origin,distance:p.distance,facing:p.facing})
+      Object.assign(p.deck.pose,{x:p.x,z:p.z-origin})
+      transferStride(p.deck.pose,p)
     }
     const w=p.deck,q=w.pose
     q.yaw=p.yaw;q.pitch=p.pitch;q.jog=run
@@ -130,7 +135,7 @@ export function dockBridge(scene){
     w.update(dt)
     p.x=q.eye.x;p.z=q.eye.z+origin
     p.yaw=q.yaw;p.pitch=q.pitch
-    p.distance=q.distance;p.stride=q.stride;p.facing=q.facing
+    transferStride(p,q)
     if(!q.level&&q.z<3.83)p.deck=null
     return true
   }

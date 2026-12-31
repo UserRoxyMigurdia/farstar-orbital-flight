@@ -96,6 +96,29 @@ function footprint(){
   return map
 }
 
+// Six paired chevrons per strip, matched to the mesh wheel cleats.
+function wheelMarks(){
+  const w=64,h=96,bytes=new Uint8Array(w*h*4)
+  for(let i=0;i<w*h;i++){
+    const x=Math.abs((i%w)/w-.5),v=Math.floor(i/w)/h
+    const grit=Math.sin(i*196.4)*Math.cos(i*37.93)
+    const rim=1-T.MathUtils.smoothstep(x+.035*grit,.36,.5)
+    const grooves=Math.cos((v*6+x*.92)*2*Math.PI)
+    const shade=Math.floor(255*(1-(.21+.098*grooves+.058*grit)*rim))
+    bytes.set([shade,shade,shade,255],4*i)
+  }
+  const map=new T.DataTexture(bytes,w,h)
+  map.generateMipmaps=map.needsUpdate=true
+  map.minFilter=T.LinearMipmapLinearFilter
+  map.magFilter=T.LinearFilter
+  map.colorSpace=T.SRGBColorSpace
+  const marks=new T.InstancedMesh(new T.PlaneGeometry(.51,.64).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({map,transparent:true,blending:T.MultiplyBlending,
+      premultipliedAlpha:true,toneMapped:false,depthWrite:false}),400)
+  marks.frustumCulled=false
+  return marks
+}
+
 // Stamp the boot tread only in loose regolith. The main ship and the yard
 // use separate lighting passes. Render these decals against both depths.
 function bootTrail(){
@@ -117,7 +140,9 @@ function bootTrail(){
   }
   patch.setAttribute('color',new T.Float32BufferAttribute(colors,4))
   const contact=new T.Mesh(patch,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}))
-  scene.add(tread,grain,contact)
+  const tracks=wheelMarks(),rotation=new T.Euler(0,0,0,'YXZ')
+  let lastMark
+  scene.add(tread,grain,contact,tracks)
   const heel=V(),axis=V(),normal=V()
   let last,current
   function update(p,f){
@@ -186,6 +211,34 @@ function bootTrail(){
         grain.setMatrixAt(grain.count++,matrix.compose(point,turn.setFromAxisAngle(up,angle),scale))
       }
     }
+    const trail=p.tracks
+    tracks.visible=!!trail?.length
+    if(tracks.visible&&lastMark!==trail.at(-1)){
+      lastMark=trail.at(-1)
+      tracks.count=0
+      for(const mark of trail){
+        tilt.setFromEuler(rotation.set(mark.pitch,mark.yaw,mark.roll))
+        heel.set(mark.x,mark.y+.016,mark.z)
+        tracks.setMatrixAt(tracks.count++,matrix.compose(heel,tilt,scale.setScalar(1)))
+      }
+      tracks.instanceMatrix.needsUpdate=true
+    }
+    // Grains fan out in short ballistic arcs. There is no suspended cloud.
+    for(let j=(trail?.length??0)-1;j>=0&&grain.count<500;j--){
+      const a=trail[j],t=p.clock-a.t
+      if(t>1.4)break
+      const c=Math.cos(a.yaw),s=Math.sin(a.yaw),speed=Math.min(a.speed*.09,1)
+      for(let i=0;i<10;i++){
+        const seed=a.t*497+i*17
+        const side=a.side*(.18+.64*Math.abs(Math.sin(seed)))*t*speed
+        const back=a.dir*(.4+.69*Math.sin(seed*3))*t*speed
+        const y=t*(speed*(.71+.38*Math.sin(seed*7))-.81*t)
+        if(y<=0)continue
+        point.set(a.x+side*c+back*s,a.y+y+.017,a.z+back*c-side*s)
+        scale.setScalar(.005+.01*Math.abs(Math.cos(seed*5)))
+        grain.setMatrixAt(grain.count++,matrix.compose(point,turn,scale))
+      }
+    }
     grain.instanceMatrix.needsUpdate=grain.count>0
   }
   return {scene,update}
@@ -221,7 +274,8 @@ export function createEVA(craft){
         if(!lift){lift=createLift();craft.add(lift.root)}
         lift.update(f,p.site,p.base,p.height)
       }
-      pose(p)
+      player.visible=!p.car
+      if(!p.car)pose(p)
       jet.update(p)
       stones(p.rocks)
       if(visible!==p.visible){
@@ -231,11 +285,13 @@ export function createEVA(craft){
       lamp.position.set(p.x,p.floor+1.77,p.z)
       lamp.target.position.set(-Math.sin(p.yaw),Math.sin(p.pitch-.21),-Math.cos(p.yaw)).add(lamp.position)
       camera.position.copy(p.eye).applyQuaternion(p.frame).applyQuaternion(f.q)
-      camera.quaternion.setFromEuler(new T.Euler(p.pitch,p.yaw,0,'YXZ')).premultiply(p.frame).premultiply(f.q)
+      if(p.driveView)camera.quaternion.copy(p.driveView)
+      else camera.quaternion.setFromEuler(new T.Euler(p.pitch,p.yaw,0,'YXZ'))
+      camera.quaternion.premultiply(p.frame).premultiply(f.q)
       trail.update(p,f)
     },
     light(sun,p){
-      lamp.intensity=sun.intensity<1?46:0
+      lamp.intensity=!p.car&&sun.intensity<1?46:0
       // Keep both the hull and boots within the shadow map as the pilot
       // walks away. Ease back to the pilot as the ship recedes behind.
       const mix=.5+.5*T.MathUtils.smoothstep(p.range,46,105)

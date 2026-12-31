@@ -36,12 +36,13 @@ function palmFronds(){
   return {shape,material}
 }
 
-function yard(parent){
+function yard(parent,detail){
   const batches=new Map(),q=new T.Quaternion(),m=new T.Matrix4(),e=new T.Euler()
   const color=new T.Color(),p=V(),scale=V(),dir=V()
   function place(kind,x,y,z,w,h,d,tone){
-    if(!batches.has(kind))batches.set(kind,{poses:[],colors:[]})
-    const {poses,colors}=batches.get(kind)
+    if(!batches.has(kind))batches.set(kind,{poses:[],colors:[],sizes:[]})
+    const {poses,colors,sizes}=batches.get(kind)
+    if(detail)sizes.push(Math.hypot(w,h,d))
     m.compose(p.set(x,y,z),q,scale.set(w,h,d)).toArray(poses,poses.length)
     color.setHex(tone).toArray(colors,colors.length)
   }
@@ -61,15 +62,41 @@ function yard(parent){
   }
   function build(){
     const paint=new T.MeshStandardMaterial({metalness:.22,roughness:.74})
-    for(const [kind,{poses,colors}] of batches){
+    for(const [kind,{poses,colors,sizes}] of batches){
       const lamp=kind==='lamp'
       const palm=kind==='crown'?palmFronds():null
       const mat=lamp?new T.MeshBasicMaterial({toneMapped:false}):palm?.material??paint
       const geo=kind==='round'?new T.CylinderGeometry(1,1,1,12):
         palm?.shape??new T.BoxGeometry()
       const mesh=new T.InstancedMesh(geo,mat,poses.length/16)
-      mesh.instanceMatrix.array.set(poses)
-      mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(colors),3)
+      mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(colors.length),3)
+      if(detail){
+        // Largest first. Shrinking the draw count avoids rebuilding any
+        // buffers or material batches as the viewing distance changes.
+        const order=sizes.map((_,i)=>i).sort((a,b)=>sizes[b]-sizes[a])
+        for(let i=0;i<order.length;i++){
+          const j=order[i]
+          mesh.setMatrixAt(i,m.fromArray(poses,16*j))
+          mesh.setColorAt(i,color.fromArray(colors,3*j))
+        }
+        const extent=Float32Array.from(order,i=>sizes[i])
+        detail.push(minimum=>{
+          // A direct jump to the base can beat the preparation queue.
+          // Cache the full bounds before clipping the instance range.
+          if(minimum>0&&!mesh.boundingSphere)mesh.computeBoundingSphere()
+          let a=0,b=extent.length
+          while(a<b){
+            const mid=(a+b)>>1
+            if(extent[mid]>=minimum)a=mid+1
+            else b=mid
+          }
+          mesh.count=a
+          mesh.visible=a>0
+        })
+      }else{
+        mesh.instanceMatrix.array.set(poses)
+        mesh.instanceColor.array.set(colors)
+      }
       mesh.castShadow=mesh.receiveShadow=!lamp
       parent.add(mesh)
     }
@@ -451,7 +478,8 @@ export function equatorPort(){
   group.name='Equatorial anchor • marine terminal'
   let seed=1742
   const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
-  const {box,beam,crown,build}=yard(group)
+  const detail=[]
+  const {box,beam,crown,build}=yard(group,detail)
   apron(group,random)
   // Caissons, girder belts and breakwaters. Keep the sea approach open.
   box(0,-15,80,474,15.9,434,0x555d5d)
@@ -689,9 +717,11 @@ export function equatorPort(){
     vehicle.position.set(p.x+s*v.y*3.25,-6.96,p.y-s*v.x*3.25)
     vehicle.rotation.y=Math.atan2(-s*v.x,-s*v.y)
   }
-  function update(t){
+  function update(t,metresPerPixel=0){
+    for(const adjust of detail)adjust(.85*metresPerPixel)
+    first.visible=second.visible=metresPerPixel<10
     sail(t)
-    move(first,t,false);move(second,t+14,true)
+    if(first.visible){move(first,t,false);move(second,t+14,true)}
     ship.position.y=.21*Math.sin(t*.73)
     ship.rotation.z=.004*Math.sin(t*.57)
   }

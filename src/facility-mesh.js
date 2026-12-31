@@ -347,7 +347,7 @@ export function makeFacilities(installation,retain,compact,buildHull){
   const local=new AssetCache(2,site=>build(site,true))
   const yard=facilities.find(site=>site.lunar)
   const prepareYard=()=>local.items.has(yard)||warmLunarYard()
-  function draw(f,renderer,camera,sun,env,height,moon){
+  function draw(f,renderer,camera,sun,env,height,moon,apron){
     visible.length=0
     if(f.body!=='earth'||f.arrival||f.air){
       if(local.size){local.clear();detailed.clear()}
@@ -402,10 +402,11 @@ export function makeFacilities(installation,retain,compact,buildHull){
         entry.ground.visible=entry.ground.material.opacity>0
         light.reflection=V(0,1,0).applyQuaternion(q)
         light.intensity*=T.MathUtils.smoothstep(light.reflection.dot(light.position),-.015,.015)
-        entry.mesh.userData.apronView?.(range,light,q)
+        const localEye=delta.clone().negate().applyQuaternion(q.clone().invert())
+        entry.mesh.userData.apronView?.(range,light,q,localEye,apron,f.parkedRovers)
         if(buildHull&&range<17000){
           entry.lineup??=parkedFleet(entry.mesh,retain,buildHull)
-          entry.lineup.update(f,delta.clone().negate().applyQuaternion(q.clone().invert()),light,q,focal,renderer)
+          entry.lineup.update(f,localEye,light,q,focal,renderer)
         }else if(entry.lineup){
           entry.lineup.dispose();entry.lineup=null
         }

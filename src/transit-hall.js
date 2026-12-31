@@ -1,9 +1,10 @@
 import * as T from 'three'
 import {cabinKit,frame,origin as o,meshAt} from './cabin-kit.js'
+import {gaitBob} from './suit-gait.js'
 import {pressureSuit,animateSuit} from './crew.js'
 import {car,terminal,travel,walkable} from './lift-motion.js'
 import {tetherSky,cloudVeil} from './tether-view.js'
-import {elevatorCar,guideway,hull,steel,slate,black,orange,white,ice} from './elevator-car.js'
+import {elevatorCar,landingShadow,guideway,hull,steel,slate,black,orange,white,ice} from './elevator-car.js'
 import {equatorPort} from './equator-port.js'
 import {dockBridge,entranceZ} from './dock-bridge.js'
 import {wayside} from './tether-stops.js'
@@ -17,14 +18,15 @@ function concourse(id){
   const ground=id==='base',group=new T.Group(),blocks=[]
   const [span,end]=terminal[id],h=ground?17:7.4,length=end-car.back
   const center=(end+car.back)/2
+  const room=ground?new T.Group():group
+  if(ground)group.add(room)
   const kit=cabinKit(group)
   const {box,disk,tube,label,metal,lamp,build}=kit
   const blue=0x104560,light=0xc7c5b8
   const floorColor=ground?0x737e81:0x404d55
   const glass=new T.MeshBasicMaterial({color:0x90c6d1,transparent:true,opacity:.065,side:T.DoubleSide,depthWrite:false})
-  const window=(pose,w)=>meshAt(group,pose,new T.PlaneGeometry(w,h),glass)
+  const window=(pose,w)=>meshAt(room,pose,new T.PlaneGeometry(w,h),glass)
   box(o,0,-.68,center,span*2,1.34,length,floorColor)
-  box(o,0,h+.63,center,span*2+2,1.22,length+1,slate)
   box(o,0,h-.08,center,span*2,.16,length,light)
   // Panel seams, centre lane and side aisles. Keep the central path clear
   // all the way to the observation gallery at the far end of the hall.
@@ -72,6 +74,8 @@ function concourse(id){
     for(let x=-span;x<=span;x+=4)box(o,x,h/2,end,.22,h,.44,slate)
     box(o,0,.41,end,span*2,.82,.71,steel)
     box(o,0,1.12,end-.19,span*2,.075,.12,orange)
+    // Exterior walls and sealed doors stay visible under the roofline.
+    build()
   }else{
     // The transfer lock meets the far end of the central aisle.
     for(const s of sides){
@@ -139,7 +143,7 @@ function concourse(id){
         for(let i=0;i<4;i++){
           const palm=frame(o,cx+Math.sin(i*2)*1.9,1,z+Math.cos(i*2)*1.77,0,i*1.71)
           const top=4.5+2.5*Math.cos(i*4.6+j)
-          tube(palm,[[0,0,0],[0,top*.51,.24],[.64,top,.43]],.119,0x775736,4)
+          tube(palm,[[0,0,0],[0,top*.51,.24],[.64,top,.43]],.119,0x775736,kit.enamel,4)
           for(let n=0;n<11;n++){
             const leaf=frame(palm,.64,top,.43,0,2.4*n)
             const a=n%3*.48
@@ -232,7 +236,7 @@ function concourse(id){
     }
     const markings=new T.CanvasTexture(deck)
     markings.anisotropy=4;markings.colorSpace=T.SRGBColorSpace
-    const groundPaint=meshAt(group,frame(o,0,.005,center,-pi/2),new T.PlaneGeometry(2*span,length),
+    const groundPaint=meshAt(room,frame(o,0,.005,center,-pi/2),new T.PlaneGeometry(2*span,length),
       new T.MeshStandardMaterial({map:markings,transparent:true,roughness:.82,depthWrite:false}))
     groundPaint.receiveShadow=true
 
@@ -259,7 +263,7 @@ function concourse(id){
     for(const z of [39,96]){
       const head=frame(o,0,5.5,z,0,pi)
       box(head,0,0,0,11.84,2.07,.42,slate)
-      meshAt(group,frame(head,0,0,.216),face,board)
+      meshAt(room,frame(head,0,0,.216),face,board)
       box(head,0,-.99,.15,11.64,.04,.13,ice,0,lamp)
       for(const s of sides){
         box(head,s*5.23,5.64,0,.12,9.29,.15,steel)
@@ -314,6 +318,7 @@ function concourse(id){
         box(o,s*7,12.48,z+2.85,.29,.17,6.44,white,0,lamp)
       }
     }
+    build(room)
     // The arriving car sees the roof first. Repeat the hall's structural bays.
     for(const s of sides)for(let j=0;j<7;j++){
       const z=16+19*j
@@ -331,8 +336,30 @@ function concourse(id){
     label(far,0,8,.68,24,2.2,'ITA    /    EQUATOR     海上基地')
     for(const s of sides)box(far,s*22,13,0,.34,8,.42,steel)
   }
+  box(o,0,h+.63,center,span*2+2,1.22,length+1,slate)
   build()
-  return {group,blocks}
+  return {group,room,blocks}
+}
+
+// Prepare the landing site before it enters the frustum. Separate GPU uploads
+// from shader compilation and spread first-use bounds over the approach.
+function prepareLanding(renderer,camera,scene,base){
+  const maps=new Set(),bounds=new Set()
+  base.traverse(mesh=>{
+    if(!mesh.isMesh)return
+    if(mesh.material.map)maps.add(mesh.material.map)
+    const volume=mesh.isInstancedMesh?mesh:mesh.geometry
+    if(!volume.boundingSphere)bounds.add(volume)
+  })
+  const jobs=[()=>renderer.compileAsync(base,camera,scene)]
+  for(const map of maps)jobs.push(()=>renderer.initTexture(map))
+  for(const volume of bounds)jobs.push(()=>{
+    if(!volume.boundingSphere)volume.computeBoundingSphere()
+  })
+  let frame=0
+  return ()=>{
+    if(jobs.length&&++frame%2===0)jobs.shift()()
+  }
 }
 
 export function buildTerminals({renderer,earthMaps},f,audio){
@@ -342,19 +369,24 @@ export function buildTerminals({renderer,earthMaps},f,audio){
   // the equatorial landscape. The link shares one camera with both halls.
   const link=dockBridge(scene)
   let tian,port,base,yard,carDoor,rail,terminalId
-  const express=new T.Group()
+  const express=new T.Group(),carriage=new T.Group()
+  let warmLanding,silhouette
   scene.add(express)
-  const sidings=wayside(express)
+  express.add(carriage)
+  const sidings=wayside(express,stop=>renderer.compileAsync(stop,camera,scene))
   function prepare(id){
     terminalId=id
     express.visible=id==='port'
     if(id==='tian'){
       tian??=tianTerminal(scene)
     }else if(!port){
-      carDoor=elevatorCar(express);rail=guideway(express)
+      carDoor=elevatorCar(carriage);rail=guideway(express)
+      silhouette=landingShadow()
+      express.add(silhouette)
       port=concourse('port');base=concourse('base');yard=equatorPort()
       base.group.add(yard.group)
       express.add(port.group,base.group)
+      warmLanding=prepareLanding(renderer,camera,scene,base.group)
     }
     if(tian)tian.group.visible=id==='tian'
     link.reset()
@@ -363,6 +395,7 @@ export function buildTerminals({renderer,earthMaps},f,audio){
   const ambient=new T.HemisphereLight(0xe5f0ff,0x9b897c,1.95)
   const light=new T.DirectionalLight(0xffe5bf,3.95)
   light.castShadow=true
+  light.shadow.autoUpdate=false
   light.shadow.mapSize.set(1536,1536)
   light.shadow.bias=-.00022
   light.shadow.normalBias=.022
@@ -401,12 +434,10 @@ export function buildTerminals({renderer,earthMaps},f,audio){
       base.group.position.y=-h
       port.group.visible=h>travel-13000
       port.group.position.y=travel-h
-      if(base.group.visible)yard.update(p.clock)
-      carDoor(door,p.freight,p.service,p.clock)
+      warmLanding()
       rail(h)
       sidings(h)
     }
-    pose(p)
     player.visible=shade.visible=!first&&!windowView
     shade.position.set(p.x,.032,p.z)
     camera.aspect=aspect
@@ -425,7 +456,8 @@ export function buildTerminals({renderer,earthMaps},f,audio){
       const harbor=1-smoothstep(h,18,210)
       const pitch=lerp(lerp(Math.min(-.38,-Math.acos(6371000/(6371000+h))-.065),-1.546,island),-.18,harbor)
       camera.fov=lerp(71,aspect<.78?64:42,globe)
-      const floorView=Math.max(globe,island*(1-harbor))
+      // Slide aft only once the top edge of the lens clears the hull.
+      const floorView=Math.max(globe,island*(1-harbor))*smoothstep(-pitch,.62,.92)
       // Travel between the nadir lens and the forward camera underneath the
       // load decks. Keeping the lens below the hull avoids clipping a wing.
       const underside=smoothstep(h,40,110)
@@ -441,7 +473,7 @@ export function buildTerminals({renderer,earthMaps},f,audio){
       }
     }else{
       camera.rotation.set(p.pitch,p.yaw,0,'YXZ')
-      const bob=first?p.stride*.019*Math.sin(p.distance*8.7):0
+      const bob=first?.019*gaitBob(p):0
       camera.position.set(p.x,first?1.64+bob:1.38,p.z)
       if(p.deck)link.setEye(p,camera)
       if(first&&linked&&p.clock<1.84){
@@ -470,7 +502,27 @@ export function buildTerminals({renderer,earthMaps},f,audio){
         }
       }
     }
+    if(player.visible)pose(p)
     camera.updateProjectionMatrix()
+    // Both panorama lenses have zero yaw and roll. Only discard the car
+    // if the entire vertical field is below the keel or ahead of the bow.
+    const half=camera.fov*pi/360
+    const panorama=windowView&&!exterior
+    const forward=Math.abs(camera.rotation.x)+half<pi/2
+    const clear=panorama&&(
+      (camera.position.y<=-2.6&&camera.rotation.x+half<=0)||
+      (camera.position.z<=-66&&forward))
+    carriage.visible=!clear
+    if(carDoor&&!clear&&station!=='tian')carDoor(door,p,camera.position,windowView)
+    if(silhouette)silhouette.visible=clear&&h<170
+    light.shadow.needsUpdate=!clear||h<170||!light.shadow.map
+    if(station!=='tian'&&base.group.visible){
+      // Both observation lenses see either the sealed roof or the apron.
+      // Restore the furnished hall before returning to the passenger view.
+      base.room.visible=!panorama
+      const footprint=2*Math.max(0,h-90)/(renderer.domElement.height*camera.projectionMatrix.elements[5])
+      yard.update(p.clock,footprint)
+    }
     const sun=sky(camera,h,t,renderer.domElement.height)
     const day=smoothstep(sun.y,-.13,.26)
     const air=1-smoothstep(h,12000,68000)

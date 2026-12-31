@@ -1,7 +1,8 @@
 import {gateSite,seleneState} from './selene.js'
 import {luna,lunarPose} from './lunar.js'
-import {yardBounds} from './lunar-layout.js'
-import {berthBounds} from './lunar-berths.js'
+import {yardBounds,yardRovers} from './lunar-layout.js'
+import {halfWidth,halfLength,roverHeight} from './rover-spec.js'
+import {berthBounds,hullBoxes} from './lunar-berths.js'
 import {Euler,Matrix4,Quaternion,Vector3} from 'three'
 import {worlds} from './system.js'
 import {earthMoon,frameRotation,targetMotion} from './solar.js'
@@ -141,6 +142,30 @@ const fork=hull('chawan',136.017,5.009,12.077)
 hulls.set('qianfan',[...yardBounds,...berthBounds].map(({x,z,halfX,halfZ,height,base=0,hull})=>({
   hull,center:V(x,(base+height)/2,z),half:V(halfX,(height-base)/2,halfZ)
 })))
+// Parked vehicles can leave the charger. Use their current footprint
+// instead of leaving an invisible collision box in the empty stall.
+function vehicles(f){
+  return (f.parkedRovers??yardRovers).map(({x,y,z,yaw})=>{
+    const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw))
+    return {center:V(x,y+roverHeight/2,z),half:V(halfWidth*c+halfLength*s,roverHeight/2,halfLength*c+halfWidth*s)}
+  })
+}
+// A long hull can pass above a rover, or lift off with one parked beside
+// its foot. Only refine broad contacts, reusing the parked fleet's boxes.
+function vehicleHit(cars,f,orientation,a,b,pad){
+  const broad=sweep(cars,a,b,pad)
+  const boxes=hullBoxes[f.hull]
+  if(!broad||!boxes)return broad
+  const q=orientation.clone().invert().multiply(f.q)
+  const rotation=new Matrix4().makeRotationFromQuaternion(q)
+  rotation.elements=rotation.elements.map(Math.abs)
+  const expanded=[]
+  for(const {offset,extent} of boxes){
+    const centre=offset.clone().applyQuaternion(q),size=extent.clone().applyMatrix4(rotation)
+    for(const {center,half} of cars)expanded.push({center:center.clone().sub(centre),half:half.clone().add(size)})
+  }
+  return sweep(expanded,a,b,0)
+}
 tower(0,2,0,46,8,11)
 city(0,0,0,18,105,14)
 rock(0,0,0,75,34,54)
@@ -257,6 +282,14 @@ export function hitFacility(f,prior,dt){
     const a=prior.clone().sub(start.p).applyQuaternion(start.q.clone().invert())
     const candidates=f.variant?.hover?[]:null
     let hit=sweep(hulls.get(site.id),a,b,pad,candidates,f.hull)
+    if(site.lunar){
+      const cars=vehicles(f)
+      if(candidates)sweep(cars,a,b,pad,candidates)
+      else{
+        const carHit=vehicleHit(cars,f,end.q,a,b,pad)
+        if(carHit&&(!hit||carHit.fraction<hit.fraction))hit=carHit
+      }
+    }
     if(candidates?.length){
       // The whole-hull radius of a tall parked ship overlaps even the
       // rovers beside the pad. Refine broad hits with the actual sections.
@@ -294,7 +327,8 @@ export function facilityHazard(f,seconds=8){
     const start=arm.applyQuaternion(q.invert())
     if(site.orbit===geo&&Math.hypot(start.x,start.z)>site.span+travel+pad)continue
     const end=relative.applyQuaternion(q).multiplyScalar(seconds).add(start)
-    if(sweep(hulls.get(site.id),start,end,pad,null,f.hull))return site
+    if(sweep(hulls.get(site.id),start,end,pad,null,f.hull)||
+      site.lunar&&sweep(vehicles(f),start,end,pad))return site
   }
   return null
 }

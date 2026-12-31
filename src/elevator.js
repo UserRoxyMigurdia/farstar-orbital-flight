@@ -2,7 +2,7 @@ import {walk,car,rideTime,travel,itinerary,nearbyService,freightManifest,beginTr
 import {tetherStops} from './earthworks.js'
 import {supportElevator} from './docking.js'
 import {buildTerminals} from './transit-hall.js'
-import {stepLength} from './deck-walk.js'
+import {RenderBudget} from './quality.js'
 
 const el=id=>document.getElementById(id)
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
@@ -20,6 +20,8 @@ export function elevatorTravel(world,f,audio,exit,report){
   let model,p,station,ride,rate,lookout,first,run,paused,armed=false,dwell=0,reported=false
   let exterior=false,feedback='',until=0
   const freight=freightManifest()
+  const budget=new RenderBudget()
+  let priorScale
   let transfer=null
   const bay=()=>Math.abs(p.x)>8&&p.z<-2.2?(p.x>0?freight.ship:freight.cargo):null
   let eye,stick,dx=0,dz=0
@@ -32,7 +34,7 @@ export function elevatorTravel(world,f,audio,exit,report){
   function open(id){
     model??=buildTerminals(world,f,audio)
     station=id
-    p={...model.prepare(id),floor:0,stride:0,distance:0,clock:0,
+    p={...model.prepare(id),floor:0,stride:0,distance:0,clock:0,gait:0,runBlend:0,walkSpeed:0,pace:.66,
       height:id==='tian'?420000:travel,freight}
     p.facing=p.yaw+Math.PI
     first=armed=true
@@ -69,6 +71,10 @@ export function elevatorTravel(world,f,audio,exit,report){
     if(dwell<2.5)return
     clear()
     dwell=0;armed=false
+    // Flight's quality controller is suspended during the transfer. Only
+    // react to sustained load, and restore its scale at the other door.
+    budget.reset()
+    priorScale=budget.scale=world.resolutionScale
     ride={t:0,down:station==='port',seconds:0,velocity:0}
     station=null;rate=1;lookout=true
     p.yaw=0;p.pitch=-.13
@@ -192,6 +198,7 @@ export function elevatorTravel(world,f,audio,exit,report){
         p.yaw=Math.abs(p.x)>8&&p.z>1.5?Math.sign(p.x)*Math.PI/2:Math.PI
         p.facing=p.yaw-Math.PI;p.pitch=-.12
         ride=null;lookout=false;first=true;clear()
+        if(budget.scale!==priorScale)world.resolution(priorScale)
         audio.latch()
       }
     }
@@ -209,7 +216,7 @@ export function elevatorTravel(world,f,audio,exit,report){
     }
     p.yaw+=dt*1.8*(k('ArrowLeft')-k('ArrowRight'))
     p.pitch=clamp(p.pitch+dt*1.55*(k('ArrowUp')-k('ArrowDown')),-1.52,1.39)
-    const before=Math.floor(p.distance/stepLength)
+    const before=Math.floor(p.gait)
     const tx=dx+k('KeyD')-k('KeyA')
     const tz=dz+k('KeyS')-k('KeyW')
     const linked=station==='port'||station==='tian'
@@ -231,31 +238,35 @@ export function elevatorTravel(world,f,audio,exit,report){
       }
     }
     if(station==='base'||station==='port')dispatch(dt)
-    if(Math.floor(p.distance/stepLength)>before)audio.footfall(before)
+    if(Math.floor(p.gait)>before)audio.footfall(Math.floor(p.gait))
     audio.update(ride?.velocity/1200||0,false)
   }
   function update(dt){
-    if(!paused)advance(dt)
+    if(!paused){
+      if(ride&&budget.sample(dt))world.resolution(budget.scale)
+      advance(dt)
+    }
     if(ui.hidden)return
     const port=station==='port',tian=station==='tian',on=onboard()
     const zoneId=port||tian?model.route(p):'hall'
     const inside=zoneId!=='hall'
     const dest=tian?'天枢':'双阙'
-    ui.dataset.zone=inside?zoneId:on?'car':'hall'
-    view.hidden=inside
+    const nextZone=inside?zoneId:on?'car':'hall'
+    if(ui.dataset.zone!==nextZone)ui.dataset.zone=nextZone
+    if(view.hidden!==inside)view.hidden=inside
     const door=ride?clamp(Math.max(1-ride.t,ride.t-rideTime-1.3),0,1):1
     const lift=ride?(ride.down?'下行':'上行'):''
     const passing=ride&&tetherStops.find(stop=>Math.abs(stop.height-p.height)<800)
-    ui.dataset.station=station||'moving'
+    if(ui.dataset.station!==(station||'moving'))ui.dataset.station=station||'moving'
     const q=p.deck?.pose
     const compartment=q?p.deck.layout.zone(q.x,q.z,q.level):'驾驶舱'
     write(el('liftStation'),inside?zoneId==='cabin'?f.callsign+'　/　'+compartment:dest+'　/　对接廊桥':tian?'ITA  /  天枢接驳厅':port?'ITA  /  双阙换乘港':station?'ITA  /  赤道基地':'双阙  /  '+lift)
     write(el('liftDetail'),ride?(passing?'途经'+passing.name:region(p.height))+'　'+Math.floor(ride.seconds/3600)+' h '+String(Math.floor(ride.seconds/60)%60).padStart(2,'0')+' min':
       inside?'已锁紧　·　压差正常':tian?f.callsign+'　已对接':port?f.callsign+'　已对接':'星际通航署　·　地球')
     write(el('liftHeight'),ride?heightText(p.height):tian?'TIANSHU':port?heightText(travel):'EQUATOR   01')
-    meter.hidden=windowView.hidden=speed.hidden=outside.hidden=!ride
+    if(meter.hidden!==!ride)meter.hidden=windowView.hidden=speed.hidden=outside.hidden=!ride
     if(ride){
-      meter.firstElementChild.style.bottom=100*p.height/travel+'%'
+      meter.firstElementChild.style.bottom=(100*p.height/travel).toFixed(2)+'%'
       write(speed,rate+'×')
       write(windowView,lookout&&!exterior?'自由走动':'观景')
     }
@@ -286,6 +297,7 @@ export function elevatorTravel(world,f,audio,exit,report){
     else if(on)hint=signs+'　·　前窗感应区发车'
     else hint=port?'换乘港　·　沿黄线前往电梯或回舰':arrow+'　双阙电梯　'+distance.toFixed(0)+' m'
     write(el('liftHint'),hint)
+    p.ride=ride;p.armed=armed;p.dwell=dwell
     model.draw(p,station,door,lookout,first,f.orbitTime,paused?0:dt)
   }
   return {open,leaveConsole,down,up:code=>held.delete(code),update,suspend(){if(!paused)pause()}}

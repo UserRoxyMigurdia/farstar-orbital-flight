@@ -135,7 +135,7 @@ async function start(){
     last=performance.now()
     physics.begin(last)
     return changed
-  })
+  },cars=>act('parkRovers',cars))
   const transit=elevatorTravel(world,flight,audio,id=>{
     if(id==='tian')flight.undock()
     setCamera(1)
@@ -863,7 +863,8 @@ async function start(){
       by('strain').style.opacity=view.first&&!view.optics&&!flight.unattended?motion.edge.toFixed(3):'0'
       audio.update(flight.power,document.hidden||paused||tour.pose.outside,flight.passageTime,
         flight.modern?flight.helm.torque.length():0,flight.modern&&flight.cruise,flight.air?.buffet||0,flight.wreckTime,
-        flight.helm.recovery?42:flight.heavy&&view.first&&!view.optics&&!flight.result?flight.helm.elapsed:0,motion)
+        flight.helm.recovery?42:flight.heavy&&view.first&&!view.optics&&!flight.result?flight.helm.elapsed:0,motion,
+        !document.hidden&&tour.pose.outside?tour.pose:null)
       if(flight.impact&&flight.wreckTime<5.5){
         if(!flight.wreckTime){
           inputs.clear()

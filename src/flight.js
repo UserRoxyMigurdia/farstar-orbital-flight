@@ -98,6 +98,7 @@ export class Flight{
     this.autopilot=null
     this.moored=null
     this.landed=null
+    this.parkedRovers=null
     this.capturing=false
     this.job=null
     this.impact=null

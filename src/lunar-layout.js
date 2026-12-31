@@ -80,19 +80,25 @@ export const yardBounds=[]
 function bound(x,z,halfX,halfZ,height,base=0){
   yardBounds.push({x,z,halfX,halfZ,height,base})
 }
-// Personnel lift and its two parked vehicles, outside the 85 m blast
-// marking. Leave the loading canopy clear below its roof.
+// LRV 12 at the charger and 07 on the crew transfer lane, pointed at
+// the drop-off just outside A-03. They move independently of yardBounds.
 export const stationLock={x:-106,z:-133}
-export const yardRovers=[{x:-85,z:-108,id:'07'},{x:-95,z:-130,id:'12'}]
-for(const {x,z} of yardRovers)bound(x,z,1.64,3,3.06)
+export const yardRovers=[
+  {x:-95,z:-130,id:'12',yaw:Math.PI},
+  {x:-22,z:-50,id:'07',yaw:Math.atan2(84,75)}
+].map(car=>({...car,y:0,pitch:0,roll:0,speed:0,distance:0,steer:0,brake:false}))
 {
   const {x,z}=stationLock
-  bound(x-3.5,z-4.8,10.45,4.8,6.61)
-  bound(x,z+.88,2.74,.88,4.28)
   bound(x+11,z,4.4,5.8,5.76,5.06)
   for(const dz of [-4.9,4.9])bound(x+15,z+dz,.22,.22,5.06)
 }
+// EVA uses the hollow, furnished shell in terminal-layout. The orbital
+// collision solver only needs the outer envelope.
 export const stationBounds=yardBounds.slice()
+const terminalHull=yardBounds.length
+bound(stationLock.x-3.5,stationLock.z-8.5,10.45,8.5,6.61)
+bound(stationLock.x,stationLock.z+.88,2.74,.88,4.28)
+export const stationHull=yardBounds.slice(terminalHull)
 for(const {x,z,scale:s,across} of slips){
   function part(dx,dz,w,d,h,base=0){
     if(across)bound(x+dx*s,z+dz*s,w*s,d*s,h*s,base*s)

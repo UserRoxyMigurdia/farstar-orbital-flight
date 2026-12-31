@@ -98,15 +98,20 @@ export class Cabin {
       if(this.warning===bus)this.warning=null
     }
   }
-  update(level,paused,phase=-1,rcs=0,field=false,entry=0,wreck=0,pressure=0,motion){
+  update(level,paused,phase=-1,rcs=0,field=false,entry=0,wreck=0,pressure=0,motion,surface){
     if(!this.ctx)return
     if(paused)this.stopAlarm()
     const t=this.ctx.currentTime
+    // Inside a sealed rover, wheel loads reach the pilot through the
+    // frame. Reuse the vibration bus while the spacecraft mix is muted.
+    const car=surface?.car,speed=Math.abs(car?.speed??0)
+    const rolling=Math.min(speed/18,1),motor=rolling**.52
+    const lock=surface?.apron?.pressure,cycling=lock>0&&lock<1
     const filling=pressure>=20&&pressure<70
     const circulating=pressure>=70&&pressure<120
     const pulseRate=1+.13*Math.sin(t*3.4)+.06*Math.sin(t*1.2)
-    this.fluid.setTargetAtTime(paused?0:(filling?.065:circulating?.023:0)*pulseRate,t,.19)
-    this.pump.frequency.setTargetAtTime((filling?401:205)*pulseRate,t,.18)
+    this.fluid.setTargetAtTime(cycling?.13:paused?0:(filling?.065:circulating?.023:0)*pulseRate,t,.19)
+    this.pump.frequency.setTargetAtTime(cycling?320+lock*350:(filling?401:205)*pulseRate,t,.18)
     const intensity=Math.min(1.8,level)
     const flow=paused?0:entry**1.65*Math.exp(-wreck*1.8)
     const buffet=flow*(1+.13*Math.sin(t*24)+.05*Math.sin(t*57))
@@ -121,9 +126,9 @@ export class Cabin {
     // valve bursts, while the field coils load the low-frequency bus.
     const valve=Math.min(1,rcs)
     this.turbine.gain.setTargetAtTime(engine*(.043+intensity*(field?.21:.91)+valve*.41),t,valve?.022:fade)
-    this.vibeGain.gain.setTargetAtTime(engine*(.023+(field?.145:.104)*intensity),t,.06)
+    this.vibeGain.gain.setTargetAtTime(.054*motor+engine*(.023+(field?.145:.104)*intensity),t,.06)
     const resonance=engine*(motion?.resonance??0)
-    this.vibration.frequency.setTargetAtTime((field?36+intensity*17:52+intensity*35)*(motion?.tone??1),t,.097)
+    this.vibration.frequency.setTargetAtTime(car?44+speed*6.6:(field?36+intensity*17:52+intensity*35)*(motion?.tone??1),t,.097)
     this.filter.frequency.setTargetAtTime(190+intensity*(field?88:310)+valve*920,t,valve?.015:.13)
 
     // Only the load changes. Let the vibration die with the eclipse, then
@@ -132,7 +137,7 @@ export class Cabin {
     const contact=pulse(.08,.6),shadow=pulse(2.88,.82),release=pulse(5.02,.49)
     const load=paused?0:gate*(1-pulse(4.1,.55))*(1-.84*pulse(1.23,.46))
     this.hull.setTargetAtTime(.46*resonance+2.27*buffet+load*(.38+3.7*contact+3.2*shadow+2.45*release),t,.075)
-    this.frame.setTargetAtTime(.28*resonance+1.23*buffet+load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
+    this.frame.setTargetAtTime(motor*(car?.brake?.68:.38)+.28*resonance+1.23*buffet+load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
   }
   // A suit microphone picks up a muted boot impact through the garment.
   // No airborne footsteps or engine bed outside on the Moon.
