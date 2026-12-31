@@ -2,6 +2,7 @@ import {Vector3,Quaternion,MathUtils} from 'three'
 import {luna,terrainClearance,skidHeight} from './lunar.js'
 import {yardBounds,stationBounds} from './lunar-layout.js'
 import {legs} from './landing-gear.js'
+import {fieldFloor} from './eva-gravity.js'
 import {lunarRocks} from './lunar-rocks.js'
 
 const {clamp,damp,lerp}=MathUtils
@@ -32,29 +33,29 @@ export function moonWalk(f,site){
     }
     return y
   }
-  // Find the intersection of the ship's vertical lift rails and the
-  // local terrain, even when landing on an inclined patch of regolith.
-  let floor=-h
-  for(let i=0;i<5;i++){
-    body.set(site.x,floor,site.z).applyQuaternion(fromShip)
-    floor+=ground(body.x,body.z)-body.y
-  }
-  floor=Math.min(site.top,floor+.07)
+  // The projected return circle and the suit share one terrain intersection.
+  const field=!!site.field
+  const floor=Math.min(site.top,fieldFloor(f,site.x,site.z)+.07)
   const home=V(site.x,floor,site.z).applyQuaternion(fromShip)
   const rocks=lunarRocks(f.landed,frame,home)
-  const door=V(site.x+3.28,floor,site.z).applyQuaternion(fromShip)
-  const [root,station,span]=legs[f.hull]
+  const door=field?home:V(site.x+3.28,floor,site.z).applyQuaternion(fromShip)
+  const [root,station,span]=field?[]:legs[f.hull]
   const footRadius=4.4*clamp(.029*h,.12,.68)
   const positions=[]
-  for(const sx of [-1,1])for(const sz of [-1,1]){
+  if(!field)for(const sx of [-1,1])for(const sz of [-1,1]){
     positions.push(V(span*sx,-h,station*sz*1.3).applyQuaternion(fromShip))
   }
+  // Only the low radiator / lower rim can be reached in a jetpack hop.
+  const hull=field?f.variant.sections.map(([x,y,z,r])=>({
+    centre:V(x,y,z).applyQuaternion(fromShip),r
+  })).filter(({centre,r})=>centre.y-r<32-h):[]
   const p={outside:true,frame,site,rocks,base:floor,height:site.top,x:0,z:0,floor:0,
     vx:0,vy:0,vz:0,distance:0,stride:0,pace:.73,gait:0,land:0,airborne:false,slopeX:0,slopeZ:0,
     pressure:1,thrust:0,braking:false,jetDust:[],jetX:0,jetZ:0,
     clock:0,yaw:1.17,pitch:-.13,facing:Math.PI/2,eye:V(),visible:true,first:false,
     stage:'lower',travel:0,range:0,bearing:0,foot:0,prints:[],jog:false}
-  const duration=clamp((site.top-floor)/2.6,2.4,10)
+  // A smoothstep path starts and ends at rest. Peak acceleration = 6d / T².
+  const duration=field?Math.sqrt(6*(site.top-floor)/6.7):clamp((site.top-floor)/2.6,2.4,10)
   let stickX=0,stickY=0,returnFrom
   const held=new Set()
   function clear(){held.clear();stickX=stickY=0}
@@ -67,8 +68,14 @@ export function moonWalk(f,site){
     p.yaw-=dx
     p.pitch=clamp(p.pitch-dy,-1.21,1.15)
   }
-  function blocked(x,z,y,r){
-    if(rocks.blocked(x,y,z,r))return true
+  function equipment(x,z,y,r,height){
+    if(field){
+      for(const {centre:c,r:radius} of hull){
+        const dy=c.y-clamp(c.y,y,y+height)
+        if((x-c.x)**2+(z-c.z)**2+dy*dy<(radius+r)**2)return true
+      }
+      return false
+    }
     body.set(x,y,z).applyQuaternion(frame)
     const a=body.x-site.x,b=Math.abs(body.z-site.z)
     // Lift rails and pad feet. The open end of the lift faces starboard.
@@ -77,9 +84,10 @@ export function moonWalk(f,site){
     const depth=Math.abs(body.z),side=Math.abs(body.x)
     const t=clamp((body.y+h+1)/(h*.91),0,1)
     if(Math.hypot(side-lerp(span,root,t),depth-station*lerp(1.3,1,t))<r+.74)return true
-    if(f.hull==='tower'&&Math.hypot(body.x+9,body.z-40)<3+r)return true
-    if(f.hull==='halo'&&Math.abs(body.x)<17&&depth<4+r&&body.y> -34)return true
-    if(!f.heavy&&side<2+r&&depth<6+r)return true
+    return !f.heavy&&side<2+r&&depth<6+r
+  }
+  function blocked(x,z,y,r,height=0){
+    if(rocks.blocked(x,y,z,r)||equipment(x,z,y,r,height))return true
     sample.set(x,y,z).applyQuaternion(toMoon).add(centre)
     if(sample.y<0||Math.abs(sample.x)>22000||Math.abs(sample.z)>22000)return false
     for(const part of yardBounds){
@@ -94,6 +102,10 @@ export function moonWalk(f,site){
   let roof=Infinity
   function underfoot(y){
     roof=Infinity
+    for(const {centre:c,r} of hull){
+      const chord=(r+.36)**2-(p.x-c.x)**2-(p.z-c.z)**2
+      if(chord>0&&p.floor<c.y)roof=Math.min(roof,c.y-Math.sqrt(chord)-1.92)
+    }
     sample.set(p.x,p.floor,p.z).applyQuaternion(toMoon).add(centre)
     if(sample.y<0||Math.abs(sample.x)>150||Math.abs(sample.z)>160)return y
     const level=sample.y-luna.radius
@@ -149,14 +161,43 @@ export function moonWalk(f,site){
       return false
     }
     clear()
-    returnFrom={x:p.x,z:p.z,yaw:p.yaw,facing:p.facing}
+    returnFrom={x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,facing:p.facing}
     p.stage='board';p.travel=0
     p.vx=p.vz=p.vy=0
     return true
   }
+  function transfer(t,boarding){
+    const end=duration+1.4
+    const u=ease((t-.7)/duration)
+    p.height=lerp(site.top,floor,boarding?1-u:u)
+    const below=site.top-p.height,above=p.height-floor
+    // Open the two leaves before passing the threshold. A returning
+    // walker is drawn from anywhere in the circle onto the field axis.
+    p.open=ease((boarding?end-t:t)/.7)*(1-ease((below-3)/5))
+    p.suspension=ease(below/1.6)*ease(above/2.8)
+    const centre=body.set(site.x,p.height,site.z).applyQuaternion(fromShip)
+    const align=boarding?ease(t/1.65):1
+    p.x=boarding?lerp(returnFrom.x,centre.x,align):centre.x
+    p.z=boarding?lerp(returnFrom.z,centre.z,align):centre.z
+    p.floor=centre.y
+    if(align<1)p.floor=lerp(ground(p.x,p.z)+above,centre.y,align)
+    else if(!boarding)p.floor-=.07*ease((t-.7-duration)/.7)
+    p.land=boarding?0:.32*Math.sin(Math.PI*ease((t-.7-duration)/.7))
+    p.stride=0
+    const yaw=.85,pitch=lerp(.94,(boarding?.66:-.56)*ease(above/11)-.1,ease((below-2)/24))
+    p.facing=boarding?returnFrom.facing+turn(returnFrom.facing,yaw+Math.PI)*align:yaw+Math.PI
+    p.yaw=boarding?returnFrom.yaw+turn(returnFrom.yaw,yaw)*align:yaw
+    p.pitch=boarding?lerp(returnFrom.pitch,pitch,align):pitch
+    if(p.first)p.pitch=boarding?lerp(returnFrom.pitch,lerp(-1.2,1.2,ease((below-1)/7)),align):lerp(-.1,-1.22,ease(above/12))
+    if(t>=end){
+      p.stage=boarding?'inside':'walk'
+      p.travel=0
+    }
+  }
   function ride(dt){
     p.travel+=dt
     const t=p.travel,boarding=p.stage==='board'
+    if(field)return transfer(t,boarding)
     const time=boarding?1.9:1.6
     const lift=ease((t-(boarding?time:.7))/duration)
     p.height=lerp(site.top,floor,boarding?1-lift:lift)
@@ -201,7 +242,7 @@ export function moonWalk(f,site){
       const x=p.x+(axis==='x'?d:0),z=p.z+(axis==='z'?d:0)
       const next=ground(x,z)
       if(next-y>Math.abs(d)*.88+.0001&&(!p.airborne||next>p.floor)||
-          blocked(x,z,Math.max(next,p.floor),.36)){
+          blocked(x,z,Math.max(next,p.floor),.36,1.92)){
         p[key]=0
         continue
       }
@@ -292,7 +333,8 @@ export function moonWalk(f,site){
     // Aim at the open side so the rails cannot trap a returning walker.
     p.bearing=turn(p.yaw,Math.atan2(p.x-door.x,p.z-door.z))
     body.set(p.x,p.floor,p.z).applyQuaternion(frame)
-    p.canBoard=p.stage==='walk'&&!p.airborne&&p.range<=4.25&&body.x>=site.x+1.1
+    p.canBoard=p.stage==='walk'&&!p.airborne&&(field?p.range<=site.radius:
+      p.range<=4.25&&body.x>=site.x+1.1)
     camera(elapsed)
   }
   ride(0)

@@ -335,10 +335,12 @@ export function setupHud(f,world){
   function cruiseStatus(){
     const ap=f.autopilot,button=by('autopilot')
     root.classList.toggle('automatic',!!ap)
-    button.hidden=!!f.job||f.unattended||!!f.arrival
+    const docking=f.mark==='port'||f.mark==='shuangque'
+    button.hidden=!!f.job||f.unattended||!!f.arrival||!!f.moored&&f.mark==='shuangque'
+    by('elevatorLink').hidden=!f.moored||f.unattended||!!ap
     button.setAttribute('aria-pressed',String(!!ap))
-    button.title=ap?'退出自动巡航并接管 (9)':f.mark==='moon'?'巡航前往千帆船厂着陆 (9)':'自动巡航至当前目标 (9)'
-    label('cruiseAction',ap?'接管':f.mark==='moon'?'登月':'巡航')
+    button.title=ap?'退出自动巡航并接管 (9)':docking?'自动进场、制动并锁紧 (9)':f.mark==='moon'?(f.variant?.hover?'巡航至千帆上空悬浮停泊 (9)':'巡航前往千帆船厂着陆 (9)'):'自动巡航至当前目标 (9)'
+    label('cruiseAction',ap?'接管':docking?'自动对接':f.mark==='moon'?'登月':'巡航')
     by('cruiseStrip').hidden=!ap
     if(!ap)return
     const {rate,warp,phase}=ap,limited=rate<warp
@@ -434,7 +436,12 @@ export function setupHud(f,world){
     if(f.arrival)closeMenu()
     for(const el of markButtons)el.setAttribute('aria-pressed',String(el.dataset.mark===mark))
     by('moonButton').hidden=f.body!=='earth'||!!f.landed
-    by('evaButton').hidden=!f.landed||!!f.job||!!f.autopilot
+    const eva=by('evaButton')
+    eva.hidden=!f.landed||!!f.job||!!f.autopilot
+    if(!eva.hidden){
+      const action=f.variant?.hover?'反重力出舱 ':'月面出舱 '
+      if(eva.firstChild.textContent!==action)eva.firstChild.textContent=action
+    }
     by('ringButton').hidden=f.body!=='saturn'||!f.fast&&!f.low
     by('sites').hidden=!f.deep
     by('gateButton').hidden=f.solar
@@ -499,7 +506,11 @@ export function setupHud(f,world){
       if(!facilityVisible(f,mark))warn||='天体遮挡　请绕行'
       else if(!site.lunar&&!site.lunarGate&&f.closing>1&&f.distance-site.span*.5<Math.max(f.closing*8,stop))
         warn||='接近'+site.name+'　注意制动和侧移'
-      if(site.lunarGate&&f.distance<30000)state=f.seleneNext?'通道切换中　请勿穿越':f.autopilot?'':'对准门心　手动穿越'
+      if(f.moored&&site.id==='shuangque'){
+        label('reference','双阙已锁紧')
+        state=info=warn=''
+      }else if(site.id==='shuangque'&&!f.autopilot)state=coarse?'点「自动对接」进场锁紧':'9 自动对接　0 仅对齐船头'
+      else if(site.lunarGate&&f.distance<30000)state=f.seleneNext?'通道切换中　请勿穿越':f.autopilot?'':'对准门心　手动穿越'
       else if(detailed)state=site.kind+'　跨度 '+range(site.span).join(' ')
       else if(!f.started)state=coarse?'点「巡航」自动接近':'9 自动巡航　0 对齐　V 观测机位'
     }else if(direct){
@@ -576,6 +587,9 @@ export function setupHud(f,world){
         info=coarse?'切回常规推进以启用归零':'X 切回常规推进以启用归零'
       }
     }
+    if(mark==='port'&&!f.autopilot&&!f.link&&!f.landed&&!f.air&&!f.moored&&!f.job&&!f.matching){
+      info=coarse?'点「自动对接」制动锁紧':'9 自动对接　0 仅对齐船头'
+    }
     if(f.autopilot&&!direct){
       // Keep collision warnings, suppress manual sampling and thrust prompts.
       info=''
@@ -603,25 +617,29 @@ export function setupHud(f,world){
     const lunar=nearMoon(f,65000)&&lunarState(f)
     if(lunar&&(site?.lunar||mark==='moon'||lunar.height<3000)){
       const {height,vertical,slide,level}=lunar
-      const [value,unit]=range(Math.max(0,height))
-      label('reference',f.landed?'月面停泊':'离地高度')
+      const hover=!!f.variant?.hover
+      const [value,unit]=range(Math.max(0,hover?lunar.clearance:height))
+      label('reference',f.landed?(hover?'悬浮停泊':'月面停泊'):'离地高度')
       label('distance',value);label('rangeUnit',unit)
       label('closeLabel','下降速率')
       label('closure',signed(-vertical));label('closeUnit','m/s')
       label('velocityRef','水平速度')
       label('velocity',slide.toFixed(2));label('speedUnit','m/s')
       by('braking').hidden=true
-      label('orbitInfo',f.landed?'停泊':lunar.pad?'千帆停机坪':'月面')
-      label('orbitData',lunar.v.length().toFixed(1)+' m/s')
+      label('orbitInfo',hover?'舰底净空':f.landed?'停泊':lunar.pad?'千帆停机坪':'月面')
+      label('orbitData',hover?value+' '+unit:lunar.v.length().toFixed(1)+' m/s')
       if(f.landed){
-        label('operation',f.autopilot?f.autopilot.phase:'停泊')
+        label('operation',f.autopilot?f.autopilot.phase:hover?'悬浮':'停泊')
         state=f.autopilot?'':(f.landed.pad?'千帆':'月面')+'　按住'+(coarse?'上升':f.heavy?' Shift ':' E ')+'起飞'
         warn=info=''
-      }else if(height<150&&!f.autopilot){
+      }else if(f.capturing){
+        state='悬浮制动　保持水平'
+        warn=info=''
+      }else if(height<150&&!f.autopilot&&(!hover||vertical<=0)){
         warn=steepGround(f,lunar)?'坡度过大　寻找平地':level<.94?'调平船身':vertical< -4?'下降过快　向上制动':slide>3?'减小横移':''
-        state='着陆　下降 ≤ 4　横移 ≤ 3 m/s'
+        state=(hover?'悬停':'着陆')+'　下降 ≤ 4　横移 ≤ 3 m/s'
       }else if(site?.lunar&&!f.autopilot){
-        const action=!f.fast&&f.distance>12500?'手动飞行':(coarse?'点巡航':'9')+' 自动着陆'
+        const action=!f.fast&&f.distance>12500?'手动飞行':(coarse?'点巡航':'9')+(hover?' 自动悬停':' 自动着陆')
         state='千帆　'+range(f.distance).join(' ')+'　'+action
       }
       if(f.autopilot&&site?.lunar&&height<150&&vertical< -42)warn='下降过快　向上制动'

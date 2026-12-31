@@ -1,14 +1,15 @@
 import * as T from 'three'
 import {cabinKit,frame,origin} from './cabin-kit.js'
+import {fieldSites} from './eva-gravity.js'
+export {gravityDoor} from './eva-gravity.js'
 
 // Metres in each hull's flight axes. Deck centre at the starboard pressure
 // lock, clear of projecting wings and the fore landing trunnions. X points
 // outboard. The small tenders use a shorter connection to the pressure hull.
 const sites={
   heavy:{x:7.6,z:-20.75,top:-1.16},
-  tower:{x:9,z:-25.4,top:-1.12},
+  ...fieldSites,
   cargo:{x:7.32,z:-22.62,top:-1.2},
-  halo:{x:5.53,z:-17.8,top:-1.16},
   torch:{x:8.7,z:-31.4,top:-1.2},
   sail:{x:5.85,z:-15.2,top:-1.1},
   keel:{x:4.24,z:-9.41,top:-1.1},

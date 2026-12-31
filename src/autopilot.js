@@ -1,3 +1,4 @@
+import {elevatorTarget,supportElevator} from './docking.js'
 import {luna,lunarState,nearMoon} from './lunar.js'
 import {descent,climb,lunarApproach} from './lunar-pilot.js'
 import {Vector3} from 'three'
@@ -77,9 +78,21 @@ function fasterWithField(f,site,range){
   return ready+field+(f.heavy?8:0)<jets
 }
 
+// Retain the exit corridor if the pilot has already pressed S to separate
+// and only then selected a new destination. A direct field burn beside
+// the lock could cross a pylon before the ship has cleared the arms.
+function departureSide(f){
+  if(f.moored)return f.moored.side
+  if(f.body!=='earth'||f.mark==='shuangque')return
+  const {p,q}=facilityState('shuangque',f.orbitTime)
+  const offset=f.p.clone().sub(p).applyQuaternion(q.invert())
+  if(offset.length()<4500&&Math.abs(offset.z)>220)return Math.sign(offset.z)
+}
+
 export function engage(f){
   const refuse=message=>{f.notify(message);return false}
   if(f.result||f.arrival||f.unattended)return false
+  if(f.moored?.id===f.mark)return refuse('已对接双阙　可进入太空电梯')
   if(f.job)return refuse('任务区内请手动驾驶')
   if(f.air)return refuse('大气层内无法巡航')
   if(f.fuelPercent<1)return refuse('姿控推进剂不足')
@@ -105,7 +118,7 @@ export function engage(f){
   f.dockMode=''
   f.started=true
   f.helm.clear()
-  f.autopilot={phase:'规划航线',warp:1,rate:1,limit:16,transfer,homeTransfer,prepared:false,
+  f.autopilot={leaving:departureSide(f),phase:'规划航线',warp:1,rate:1,limit:16,transfer,homeTransfer,prepared:false,
     escape:!lunar&&nearMoon(f,500000),
     climb:depart,waiting:!!(needField&&f.helm.recovery),mark:f.mark,course:f.course,destination:f.destination}
   // Near a station, the immediate risk is drifting into the station or
@@ -162,6 +175,13 @@ export function guidance(f,dt){
     if(arc)order=localGuidance(f,ap,{...inertial(f,arc.point,arc.relative),stop:0})
     else ap.escape=false
   }
+  if(!order&&ap.leaving){
+    if(f.helm.preparing)order={aim:V(0,0,-1).applyQuaternion(f.q),accel:V()}
+    else{
+      f.moored=null
+      order=elevatorGuidance(f,ap,dt)
+    }
+  }
   if(!order&&ap.transfer){
     order=worldGuidance(f,ap,dt)
     if(order.done&&f.mark!=='world'){
@@ -170,7 +190,22 @@ export function guidance(f,dt){
       order=null
     }
   }
+  if(!order&&f.mark==='shuangque'&&!ap.transfer&&f.body==='earth'){
+    if(!ap.berthSide&&f.distance<3950&&f.relative.length()<(f.cruise?.25:10)){
+      const {p,q}=facilityState('shuangque',f.orbitTime)
+      ap.berthSide=Math.sign(f.p.clone().sub(p).applyQuaternion(q.invert()).z)||1
+      if(f.cruise||f.helm.preparing)idleDrive(f)
+    }
+    if(ap.berthSide)order=elevatorGuidance(f,ap,dt)
+  }
   order??=localGuidance(f,ap)
+  if(order.done&&f.mark==='port'){
+    // Hold the existing lock switch automatically. The receiver still checks
+    // the corridor, drift, attitude and full two-second contact period.
+    if(f.cruise||f.helm.preparing)idleDrive(f)
+    ap.locking=true
+    order={aim:V(0,0,-1),accel:V(),phase:'对接锁紧',limit:1}
+  }
   if(order.error||order.done){
     if(order.done&&(f.cruise||f.helm.preparing))idleDrive(f)
     release(f,order.error||order.done)
@@ -178,7 +213,7 @@ export function guidance(f,dt){
   }
   ap.phase=f.helm.preparing?(f.helm.elapsed<preparation?'抗压准备':'主驱倒数'):order.phase
   ap.limit=order.limit??16
-  if(f.helm.preparing)trackTarget(f,order)
+  if(f.helm.preparing&&!ap.leaving)trackTarget(f,order)
   if(!order.accel?.toArray().every(Number.isFinite)||!order.aim?.toArray().every(Number.isFinite)){
     release(f,'航向不可用　请接管')
     return
@@ -277,6 +312,52 @@ function gateGoal(f,ap,site){
   return {...goal,stop:0,name:site.name,face:p.sub(f.p)}
 }
 
+// After orbital rendezvous use two points on the rotating docking axis.
+// First remove lateral error clear of both towers, then close along the
+// port normal. Use only conventional thrusters during this final approach.
+function elevatorGuidance(f,ap,dt){
+  const leaving=!!ap.leaving,side=ap.leaving||ap.berthSide
+  const {p,v,q,omega}=elevatorTarget(f,side,leaving?3200:ap.final?undefined:650)
+  // A radial transfer can run along either cable. Clear the pressure
+  // bridge first, then move beyond both pylons before the outbound burn.
+  if(leaving&&f.p.distanceTo(p)<2300&&!ap.flank){
+    const cross=V(1,0,0).applyQuaternion(q)
+    // The first post-release burn cancels relative velocity. Choose
+    // the same side of the cable plane as that manoeuvre.
+    ap.flank=-Math.sign(f.relative.dot(cross))||1
+  }
+  if(ap.flank){
+    const offset=V(12000*ap.flank,0,0).applyQuaternion(q)
+    p.add(offset)
+    v.add(V().crossVectors(omega,offset))
+  }
+  const relative=f.v.clone().sub(v).add(V().crossVectors(f.world.omega,f.p.clone().sub(p)))
+  const {delta,bias}=inertial(f,p,relative)
+  const range=delta.length(),speed=relative.length()
+  const aim=V(0,0,-1).applyQuaternion(q)
+  ap.landingUp=V(0,1,0).applyQuaternion(q)
+  const aligned=f.q.angleTo(q)<.014
+  const spec=engine(f)
+  const brake=leaving&&f.cruise?55:(ap.final?spec.reverse:spec.lateral)*.68/f.mass
+  const pace=Math.min(.55*range,Math.sqrt(brake*brake+2*brake*range)-brake,leaving?360:ap.final?25:120)
+  const accel=delta.setLength(pace).sub(relative).multiplyScalar(2.5).add(bias)
+  if(leaving&&range<2&&speed<.25){
+    ap.leaving=null
+    ap.landingUp=null
+    return
+  }
+  if(!leaving&&!ap.final&&range<2&&speed<.25&&aligned)ap.final=true
+  const onAxis=ap.final&&range<.05&&speed<.025&&aligned&&!f.helm.recovery
+  ap.latch=onAxis?(ap.latch??0)+dt:0
+  if(ap.latch>=2){
+    f.moored={id:'shuangque',side}
+    supportElevator(f)
+    return {done:'已抵达双阙　对接锁定'}
+  }
+  const phase=leaving?'离港':onAxis?'对接锁紧':ap.final?'靠近对接口':'对齐接驳轴'
+  return {aim,accel,phase,limit:range<8?1:range<60?4:16}
+}
+
 function destination(f,ap){
   const site=facility(f.mark)
   if(site?.lunarGate)return gateGoal(f,ap,site)
@@ -305,6 +386,18 @@ function destination(f,ap){
   }
   if(f.mark==='port'){
     const center=(f.dockMin+f.dockMax)/2
+    // Long arrivals intercept the station from above or below, then
+    // descend onto +Z. A direct tangent to the hub can clip the gate.
+    const range=f.p.length()
+    if(ap.entry===undefined||range>1e6)ap.entry=range>5000?(f.p.y<0?-1:1):0
+    if(ap.entry){
+      const stage=V(0,ap.entry*3100,390)
+      ap.front=true
+      if(f.p.distanceTo(stage)>12||f.speed>.5)return {...clearanceGoal(f,stage),stop:0}
+      ap.entry=0
+      ap.oriented=false
+      ap.settling=undefined
+    }
     ap.front??=Math.hypot(f.p.x,f.p.y)>100||f.p.z<center
     if(ap.front&&f.p.distanceTo(V(0,0,390))<12&&(!f.cruise||f.speed<.5)){
       ap.front=false

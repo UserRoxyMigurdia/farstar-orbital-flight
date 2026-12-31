@@ -146,7 +146,8 @@ export function trajectory(f){
   const {r,v,w,up,side,radial,tangent,circular,e,pe,ap,period,escape}=o
   const ctx=field(o,epoch)
   const {altitude,gravity,moon,moonHeight}=ctx
-  const gear=w.id==='earth'?skidHeight(f):0
+  // A ballistic forecast ignores active braking at the hover datum.
+  const gear=w.id==='earth'?(f.variant?.keel??skidHeight(f)):0
   const radius=w.eq*1000,top=(atmospheres[w.id]?.top??0)*1000
   const targetOrbit=f.far&&w.id==='earth'&&r.length()>radius+420000
   const shell=targetOrbit?420000:top

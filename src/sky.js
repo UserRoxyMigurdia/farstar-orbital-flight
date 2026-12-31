@@ -1,9 +1,11 @@
 import {seleneOpening} from './lunar-gate-glsl.js'
+import {reflectionClock} from './gate-light.js'
 import {gateSite,linkProgress} from './selene.js'
 import {lunarRotation} from './lunar.js'
 import {earthMoon,frameRotation,sunDirection} from './solar.js'
 import {solarUniforms,solarGLSL} from './solar-light.js'
 import {earthShader} from './earth-glsl.js'
+import {earthLimbGLSL,weatherGLSL} from './weather-glsl.js'
 import {surfaceShader} from './surface-glsl.js'
 import {surfaceStream} from './surface-stream.js'
 import {makeGas} from './accretion.js'
@@ -57,7 +59,7 @@ float noise(vec2 p){
  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
-`+surfaceShader+lunarOrbit+/*glsl*/`
+`+weatherGLSL+surfaceShader+lunarOrbit+/*glsl*/`
 vec3 stellar(vec2 co,float count,float threshold,float scale){
  vec2 uv=co*count, id=floor(uv);
  vec2 p=fract(uv)-.12-.76*vec2(hash(id+5.3),hash(id-7.1));
@@ -98,7 +100,7 @@ vec3 space(vec3 rd) {
  }
  return bg;
 }
-`+earthShader+/*glsl*/`
+`+earthLimbGLSL+earthShader+/*glsl*/`
 // Sample the sparse emission layer at 98–182 km. Along a given field line
 // the green edge sits below the dim upper red fringe, with no surface glow.
 vec3 airglow(vec3 rd,float b,float disc){
@@ -129,12 +131,12 @@ vec3 earthSky(vec3 rd){
  // The point-to-ray distance keeps the limb stable hundreds of radii out.
  vec3 impact=cross(radial,rd);
  float disc=1.-dot(impact,impact);
- float altitude=(b<0.?disc/max(.00001,sqrt(h)-b):-b-sqrt(h))*max(1.,sqrt(h)*2.7);
+ bool hit=b<0.&&disc>=0.;
  float size=dot(rd,toSun);
  float r=length(rd-toSun);
  vec3 rgb;
  float visible=1.;
- if(altitude>0.){
+ if(hit){
     vec3 n=normalize(radial+rd*(-b-sqrt(max(0.,disc))));
     rgb=earth(n,rd,clamp(-dot(n,rd),0.,1.),dot(n,toSun),dot(reflect(rd,n),toSun));
     visible=0.;occluded=true;
@@ -142,17 +144,17 @@ vec3 earthSky(vec3 rd){
     rgb=space(rd);
     if(occluded)visible=0.;
  }
- float lit=smoothstep(-.19,.23,dot(normalize(radial+rd*sqrt(h)),toSun));
- float above=min(0.,altitude);
- float atm=exp(above*72.);
- float rim=exp(-abs(altitude)*420.);
- vec3 skyTint=mix(vec3(.008,.093,.338),vec3(.094,.421,.97),lit);
- vec3 air=vec3(.31,.55,.85)*rim*(.51+.26*lit);
- air+=vec3(1.,.56,.23)*exp(-abs(altitude)*49.)*exp(-r*3.)*.79;
- air+=airglow(rd,b,disc);
- // Apply the shoulder only to Earth's radiance, never to the Moon behind it.
- if(altitude>0.)rgb=earthHighlights(rgb+air);
- else rgb=rgb*(1.-atm*.84)+earthHighlights(air+skyTint*(atm+.14*exp(above*22.)));
+ // Use kilometres on the tangent plane. The same thin scattering layers
+ // are visible at the orbital port and from the geosynchronous elevator.
+ vec4 air=vec4(0.,0.,0.,1.);
+ if(b<0.&&abs(disc)<.055){
+   float height=-6371.*disc/(1.+sqrt(max(0.,1.-disc)));
+   vec3 normal=normalize(radial-rd*b);
+   air=earthLimb(height,dot(normal,toSun),size,scenePixel()*6371.*sqrt(h));
+ }
+ air.rgb+=airglow(rd,b,disc);
+ if(hit)rgb=earthHighlights(rgb+air.rgb);
+ else rgb=rgb*air.a+earthHighlights(air.rgb);
  // Forward scattering and solar disk, expressed in angular units.
  vec3 local=(rd-toSun)*cameraRotation;
  float ang=atan(local.y,local.x);
@@ -280,7 +282,6 @@ export async function makeSky(scene,renderer,stationTexture){
     const near=solar(flight,camera)
     planetary.update(flight,camera,near,address)
     detail.update(flight,camera,near,timeVisual,2*size/Math.max(1,renderer.domElement.height))
-    entry(flight,camera)
     const phase=u.selenePhase.value=gateState?linkProgress(flight):-2
     u.gateRadius.value=gateState?gateSite.opening:flight.aperture||1
     mask.scale.setScalar(gateState?gateSite.opening/portalRadius*seleneOpening(phase):flight.world.scale)
@@ -334,6 +335,7 @@ export async function makeSky(scene,renderer,stationTexture){
 
     u.earthRotation.value.setFromMatrix4(m.premultiply(mapFrame).premultiply(new T.Matrix4().makeRotationY(.00007292*time)))
     u.radial.value.copy(radial).add(eye).multiplyScalar(1/earthRadius)
+    entry(flight,camera)
     return u.toSun.value
   }
   // A low resolution sky pass supplies the PBR materials with real local
@@ -344,23 +346,27 @@ export async function makeSky(scene,renderer,stationTexture){
   const target=new T.WebGLRenderTarget(256,128,{depthBuffer:false,type:hdr?T.HalfFloatType:T.UnsignedByteType})
   target.texture.mapping=T.EquirectangularReflectionMapping
   target.texture.wrapS=T.RepeatWrapping
-  let sampledBody='',sampledMap=null,sampledTime=-Infinity,sampledRadius=0
+  const sample=reflectionClock()
   draw.reflections=(camera,f)=>{
     // A fast plunge can fill the sky long before the timed probe update.
     // Refresh in angular increments, keeping unrelated prefetches invisible.
     const eye=f.body==='earth'?u.radial.value:f.planetary?u.livePlanet.value.eye:null
     const radius=eye?1/Math.max(1,eye.length()):0
-    if(sampledBody!==f.body||sampledMap!==u.liveMap.value||Math.abs(radius-sampledRadius)>.2||
-      Math.abs(sampledTime-f.orbitTime)>(f.preview?50:f.air?1:9)){
-      sampledBody=f.body
-      sampledMap=u.liveMap.value
-      sampledRadius=radius
-      sampledTime=f.orbitTime
-      u.probePass.value=1
+    const pass=sample(f,u.liveMap.value,u.linkMap.value,u.linkID.value,radius,
+      mask.position,portalRadius*mask.scale.x)
+    if(pass){
+      // Project the remote sky from the ship. Camera motion and the screen
+      // distortion during transfer must not rotate the hull's reflections.
+      const eyeOffset=u.gatePos.value
+      u.gatePos.value=mask.position
+      u.aperture.value=0
+      u.probePass.value=pass
       renderer.setRenderTarget(target)
       renderer.render(probe,camera)
       renderer.setRenderTarget(null)
       u.probePass.value=0
+      u.aperture.value=f.field
+      u.gatePos.value=eyeOffset
       target.texture.needsPMREMUpdate=true
     }
     return target.texture
@@ -395,6 +401,7 @@ export async function makeSky(scene,renderer,stationTexture){
     return entry?Promise.all([ready,detail.prepare(worlds[id].index)]):ready
   }
   draw.prepareMoon=prepareMoon
+  draw.earthMaps={day:textures[0],night:textures[1],cloud:textures[2],stars:textures[4]}
   draw.moonMap=u.moonMap.value
   draw.detailReady=detail.ready
   return draw

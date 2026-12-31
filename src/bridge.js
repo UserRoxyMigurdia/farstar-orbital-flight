@@ -370,7 +370,7 @@ function workspaces(group,k){
 
 // Axial pressure door, 2.14 m clear height. The upper bulkhead is independent
 // of the door so there is always a familiar vertical reference in the hall.
-function bulkheads(k){
+function bulkheads(k,transfer){
   const {box,disk,tube,label,rubber,lamp,metal}=k
   const back=frame(origin,0,floor,aft,0,pi)
   box(back,0,2.64,-.131,9.1,5.55,.26,carbon)
@@ -436,9 +436,17 @@ function bulkheads(k){
   box(forward,0,.119,.354,2.373,.237,.332,carbon,.014)
   for(const y of [.238,.31])box(forward,0,y,y<.3?.489:.124,2.37,.017,.062,amber)
   for(const s of both){
-    box(forward,s*2.953,1.124,-.108,3.537,2.31,.179,carbon)
     box(forward,s*1.259,1.081,.042,.208,2.199,.268,steel,.016)
     box(forward,s*1.259,1.291,.181,.052,1.236,.017,blue,0,lamp)
+    // At a sealed berth the forward starboard cabinet retracts into the
+    // upper housing to leave a clear portal beside the pressure cockpit.
+    if(transfer&&s===1){
+      box(forward,1.445,1.08,-.108,.48,2.16,.179,carbon)
+      box(forward,4.024,1.08,-.108,1.334,2.16,.179,carbon)
+      box(forward,2.585,3.33,.047,1.656,2.488,.18,steel,.011)
+      continue
+    }
+    box(forward,s*2.953,1.124,-.108,3.537,2.31,.179,carbon)
     box(forward,s*2.585,2.354,.047,1.656,4.426,.18,steel,.011)
     const locker=frame(forward,s*2.607,1.232,.146)
     for(const t of both){
@@ -451,10 +459,14 @@ function bulkheads(k){
       tube(locker,[[t*.266,1.1,.118],[t*.266,1.249,.246],[t*.266,1.955,.246],[t*.266,2.752,.232],[t*.266,3.75,.212]],.087,silver)
     }
   }
+  pilotSeat(k)
+}
+
+export function pilotSeat(k){
   seat(k,frame(origin,0,-.949,-.086),true)
 }
 
-export function commandDeck(scene,compact){
+export function bridgeInterior(scene,transfer=false){
   const room=new T.Group()
   scene.add(room)
   const k=cabinKit(room)
@@ -462,8 +474,13 @@ export function commandDeck(scene,compact){
   ribs(k)
   galleries(k)
   workspaces(room,k)
-  bulkheads(k)
+  bulkheads(k,transfer)
   k.build()
+  return room
+}
+
+export function commandDeck(scene,compact){
+  const room=bridgeInterior(scene)
   const {player,operator}=pressureSuit()
   room.add(player,operator)
   const stride=animateSuit(player),work=animateSuit(operator)

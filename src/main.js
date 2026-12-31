@@ -3,6 +3,7 @@ import {outpost} from './station.js'
 import {startContract} from './contracts.js'
 import {legs,launchRescue} from './rescue.js'
 import {rescuePanel,hints} from './rescue-panel.js'
+import {elevatorTravel} from './elevator.js'
 import {gateConsole} from './gate-console.js'
 import {deckWalk} from './deck-walk.js'
 import {preparation,countdown} from './titan.js'
@@ -31,7 +32,7 @@ const manual=alignmentHelp+'点击左下目标名切换标记。'+(coarse?'向�
 const heavyGuide=classic=>coarse?'左侧控制升降和转向，点中心切换侧移和俯仰。按住制动表查看建议，按指示手动反推。':
   (classic?'A / D 转向，Q / E 侧推。按住右键拖动调船头。':'点击画面进入驾驶舱，左键标记准星内目标，按住 Alt 舱外环视，Esc 释放。A / D 侧推，Q / E 滚转。')+
   'W / S 前推和反推，Ctrl / Shift 下降和上升。场驱点火初段加速最快，微调用低档。组合键可用 K / U 升降。手动飞行时按住空格查看制动方向与停距，按顺序手动给推力。'
-const dockGuide=coarse?'标记天枢后用常规推进，松手滑行，近站自动归零。按住归零可提前制动。':'F 标记天枢。2 公里内用常规推进，近站松手自动归零，按住空格可提前制动。'
+const dockGuide=coarse?'标记天枢或双阙后点「自动对接」，飞船会自主进场、减速并锁紧。':'F 标记天枢，9 自动进场并锁紧。0 仅调整朝向。按 N → D → 1 → 9 自动对接双阙，锁紧后沿舱内标线步行登梯。'
 const heavyManual=alignmentHelp+'主驱空转时可快速调头，先稳住船头再点火。常规推力用于交会。X 启动全员抗压，浸液舱均压后由虚构的补偿场承担高过载。准备 '+preparation+' 秒后，屏幕上方显示 '+countdown+' 秒倒计时并鸣响警报。松开推力键，解锁后再手动点火。高速时松手保持惯性，S 只沿舰轴反推，过零会倒飞。场驱满档前推约 0.94 秒增速 100 km/s，反推同样迅速。离月面近时切回常规推进。全推力急转可能解体。'
 const outcomes={
   jobDone:['行动完成','本段搜救完成。'],
@@ -89,7 +90,7 @@ async function start(){
   }
   const nav=navigation(flight,world,{predict,resume,mark,trial,far,entry,approach,cruiseView,pause:()=>freeze('chart'),
     explore:body=>work(station.order('scan',body))})
-  const channel=gateConsole(flight,world,audio,()=>freeze('gate'),resume)
+  const channel=gateConsole(flight,world,audio,()=>freeze('gate'),resume,()=>flight.mark==='gate'?nav.open():mark('gate'))
   const station=outpost(flight,audio,coarse,nav,work)
   const archive=journal(flight,{restart,pause:()=>freeze('book'),close:()=>flight.result?show('result'):resume()})
   const inputs=flightInputs({
@@ -121,7 +122,27 @@ async function start(){
       budget.reset()
     }
   })
+  const transit=elevatorTravel(world,flight,audio,id=>{
+    if(id==='tian')flight.undock()
+    setCamera(1)
+    resume()
+  },()=>show('result'))
+  function enterPassage(id){
+    inputs.endLook()
+    freeze('transit')
+    transit.open(id)
+  }
+  function closeTerminal(){
+    by('veil').hidden=true
+    overlay='transit'
+    document.activeElement?.blur()
+    transit.leaveConsole()
+  }
+  function departPort(){
+    if(!paused&&flight.moored&&act('depart'))audio.latch()
+  }
   function visit(outside=false){
+    if(!paused&&flight.moored&&!flight.autopilot)return enterPassage('port')
     if(paused||flight.job||flight.unattended||outside&&!flight.landed||!outside&&!flight.heavy||!act('leave'))return
     audio.unlock()
     hud.closeMenu()
@@ -167,18 +188,17 @@ async function start(){
     by('layout').hidden=!flight.heavy||end||coarse
     by('layout').textContent=inputs.classic?'切换到鼠标操舵':'切换到旧键位'
     by('sound').hidden=by('again').hidden=end
-    by('refuel').hidden=!end||!docked
-    by('resume').textContent=end?'重新出航':'返回飞船'
+    by('resume').textContent=end?(docked?'收起调度台':'重新出航'):'返回飞船'
     by('chooseCraft').hidden=!flight.inHangar||help
     by('retryRing').hidden=!flight.trial||help
     by('eyebrow').textContent=flight.callsign+'   /   '+(end?'航程报告':flight.arrival?'跃迁中':flight.location)
     by('panelTitle').textContent=help?'飞行操作':end?docked?headline:outcomes[flight.result][0]:'飞行已暂停'
-    by('brief').textContent=end?(docked?debrief+'可补给并离站，继续本次航程。':outcomes[flight.result][1]):help?inputGuide+manual:
+    by('brief').textContent=end?(docked?debrief+'可在此调换舰船。收起调度台后，沿接驳廊走回驾驶位，补给完成后反推离港。':outcomes[flight.result][1]):help?inputGuide+manual:
       flight.arrival?'穿越星门中。出口保持入门时的相对速度。':book.objective+' '+manual
     if(!end&&flight.heavy)by('brief').textContent=help?heavyGuide(inputs.classic)+heavyManual:(flight.inHangar?'N 3 K 进入地球远轨试飞。':'N 选择星图。')+heavyManual
     if(end&&flight.heavy)by('eyebrow').textContent=fleet[flight.hull].name+' '+flight.callsign+'   /   航程报告'
     if(end&&flight.result==='facilityImpact')by('panelTitle').textContent='撞击'+facility(flight.impact.id).name
-    if(!end&&!help&&flight.facilityTrial)by('brief').textContent=(flight.facilityTrial==='selene'?'SELENE 月轨星门。30 公里内按 G 连接，选择目的地后按 Enter 切换，通道重开后手动穿越。':flight.facilityTrial==='moon'?'月面勘察。前方为千帆北侧的环形山，注意离地高度。':flight.facilityTrial==='qianfan'?'千帆登月。按 9 自动着陆，手动落地要调平船身，下降 ≤ 4 m/s，横移 ≤ 3 m/s。':facility(flight.facilityTrial).name+'近距试飞。')+alignmentHelp+'V 切换观测机位，R 重飞。绕飞时留意设施的外伸结构。'
+    if(!end&&!help&&flight.facilityTrial)by('brief').textContent=(flight.facilityTrial==='selene'?'SELENE 月轨星门。30 公里内按 G 连接，选择目的地后按 Enter 切换，通道重开后手动穿越。':flight.facilityTrial==='moon'?'月面勘察。前方为千帆北侧的环形山，注意离地高度。':flight.facilityTrial==='shuangque'?'双阙太空电梯。按 9 自动对接，锁紧后沿标线走过气闸，在轿厢前窗感应区停留 2.5 秒。':flight.facilityTrial==='qianfan'?'千帆登月。按 9 '+(flight.variant?.hover?'自动悬停':'自动着陆')+'，手动进场要调平船身，下降 ≤ 4 m/s，横移 ≤ 3 m/s。':facility(flight.facilityTrial).name+'近距试飞。')+alignmentHelp+'V 切换观测机位，R 重飞。绕飞时留意设施的外伸结构。'
     if(!end&&!help&&flight.trial&&!flight.far&&!flight.entryTrial&&!flight.facilityTrial)by('brief').textContent='W 加速，S 反推，松手滑行。对准卡西尼缝，切入半径保持在 117,630–122,000 km。R 重飞，重新出航返回地球。'
     if(!end&&!help&&flight.trial&&flight.low)by('brief').textContent='相对冰群沿轨滑行。用 Q 下降、E 抵消沉降，留意环高与相对速度，绕开冰块。'
     if(!end&&!help&&flight.heavy&&flight.low)by('brief').textContent='Ctrl 下降，Shift 制动，注意环高和相对速度。'
@@ -203,10 +223,12 @@ async function start(){
     if(help)by('brief').textContent+=(coarse?' 点天枢外勤接单，点指引查看滑行路线。':' 按 7 接外勤，按 5 看滑行路线，F2 展开遥测。')+'橙色表示危险，按提示手动反推。'
     if(help||end&&flight.result==='impact'){
       const lock=coarse?'锁紧':flight.heavy?'Enter':'空格'
-      by('brief').textContent+=' '+dockGuide+' 从正面靠近至 '+flight.dockMin+'–'+flight.dockMax+' 米，对准后按住'+lock+' 2 秒。'
+      by('brief').textContent+=' '+dockGuide+' 手动对接天枢时从正面靠近至 '+flight.dockMin+'–'+flight.dockMax+' 米，对准后按住'+lock+' 2 秒。'
     }
     if(help)by('brief').textContent+=coarse?' 在驾驶舱点“转头”后拖动画面，再点回正。':' 驾驶舱按住鼠标中键转头，松手回正。释放鼠标后，点左屏选目标，左旋钮开关舱灯，右旋钮换档。'+(flight.modern?'DAMP 切换阻尼。':'')
-    if(help&&flight.landed)by('brief').textContent+=' 停稳后按 B 出舱。WASD 行走，空格跳跃。靠近升降台按 E 回舱。'
+    if(help&&flight.landed)by('brief').textContent+=flight.variant?.hover?
+      ' 按 B 经反重力门出舱。WASD 行走，空格跳跃。回到地面光圈按 E 回舱。':
+      ' 停稳后按 B 出舱。WASD 行走，空格跳跃。靠近升降台按 E 回舱。'
     if(help)by('brief').textContent+=' 接近行星自动载入地表和大气。极速入气时所有机位自动慢放。出航前按 N 选金星至海王星可进行入气试飞。'
     if(help&&flight.modern)by('brief').textContent+=' Y 切换角速度阻尼。关闭后用反向操舵止转。'
     if(help)by('brief').textContent+=' 方括号逐档调推力，触屏点百分比切换。'
@@ -241,6 +263,7 @@ async function start(){
   }
   function resume(){
     if(flight.result){
+      if(flight.result==='docked')return closeTerminal()
       if(flight.job?.contract)return home()
       restart();return
     }
@@ -405,13 +428,15 @@ async function start(){
   }
   const inspection={hull:'keel',yaw:1.07}
   let previousPanel=''
+  const bayRole=craft=>craft.hover?
+    (craft===fleet.tower?'纵向散热翼 · 高 ':'椭圆环舱 · 宽 ')+Math.round(craft.length)+' m · 悬浮停泊':craft.role
   function previewHull(id){
     if(id!==inspection.hull)inspection.yaw=fleet[id].bay??(id==='sail'?.39:1.05)
     inspection.hull=id
     for(const child of by('fleet').children)child.setAttribute('aria-pressed',String(child.dataset.hull===id))
     const craft=fleet[id]
     by('bayForm').textContent=craft.path?craft.code+' · '+craft.path:craft.alias??''
-    by('bayRole').textContent=craft.role
+    by('bayRole').textContent=bayRole(craft)
     const selected=by('fleet').querySelector('[aria-pressed=true]')
     if(!by('hangar').hidden)selected.scrollIntoView({block:'nearest'})
     by('board').textContent=id===flight.hull?'保留当前舰':'换乘 '+craft.name
@@ -419,7 +444,7 @@ async function start(){
   for(const [id,craft] of Object.entries(fleet)){
     const button=document.createElement('button')
     button.dataset.hull=id
-    for(const [tag,text] of [['b',craft.name],['span',craft.id],['small',craft.role]]){
+    for(const [tag,text] of [['b',craft.name],['span',craft.id],['small',bayRole(craft)]]){
       const label=document.createElement(tag)
       label.textContent=text
       button.append(label)
@@ -538,6 +563,7 @@ async function start(){
   legs.forEach((_,i)=>bind('job'+i,()=>launch(i)))
   bind('deckButton',visit)
   bind('evaButton',()=>visit(true))
+  bind('departLift',departPort)
   bind('drive',drive)
   function fastPrep(){
     if(paused||!flight.heavy||!flight.helm.preparing||flight.helm.elapsed>=preparation)return
@@ -578,7 +604,6 @@ async function start(){
   bind('closeBtn',resume)
   bind('resume',resume)
   bind('again',restart)
-  bind('refuel',()=>{if(flight.undock()){setCamera(0);resume()}})
   bind('instructions',()=>show('help'))
   bind('layout',()=>{inputs.switchLayout();show(overlay)})
   bind('how',()=>show('help'))
@@ -591,6 +616,7 @@ async function start(){
     if(axes.has(key)||key===(flight.heavy?'Enter':'Space')||flight.heavy&&lift.has(key))flight.started=true
   }
   window.addEventListener('keydown',e=>{
+    if(overlay==='transit')return transit.down(e)
     if(overlay==='gate')return channel.key(e)
     if(overlay==='outpost'||overlay==='workload'){
       if(e.code==='Tab'||e.altKey||e.metaKey||e.ctrlKey)return
@@ -682,8 +708,10 @@ async function start(){
     if(e.code==='KeyN'){nav.open();return}
     if(e.code==='KeyJ'){archive.open();return}
     if(e.code==='Escape'&&hud.closeMenu())return
+    if(e.code==='Escape'&&flight.result==='docked'){closeTerminal();return}
     if(e.code==='Escape'||e.code==='KeyP'){pause();return}
     if(e.code==='KeyI'&&!flight.result){overlay==='help'?resume():show('help');return}
+    if(flight.moored&&!paused&&e.code==='KeyS'){departPort();return}
     if(e.code==='KeyB'&&flight.landed&&!paused){visit(true);return}
     if(e.code==='KeyB'&&(!paused||overlay==='pause'||flight.result==='docked')){hangar();return}
     if(paused||flight.arrival)return
@@ -707,11 +735,13 @@ async function start(){
     inputs.down(e.code)
   })
   window.addEventListener('keyup',e=>{
+    if(overlay==='transit')return transit.up(e.code)
     if((e.code==='AltLeft'||e.code==='AltRight')&&inputs.locked()){e.preventDefault();inputs.freeLook(false)}
     tour.up(e.code)
     inputs.up(e.code)
   })
   function loseFocus(){
+    if(overlay==='transit'){transit.suspend();return}
     tour.clear()
     inputs.clear()
     if(overlay==='walk'&&tour.pose.outside)tour.suspend()
@@ -752,7 +782,7 @@ async function start(){
       sceneTime+=elapsed
       const records=book.entries.size,phase=flight.survey.phase
       const before=flight.helm.elapsed,shed=flight.shed.length
-      const previous=flight.transits
+      const previous=flight.transits,berthed=!!flight.moored
       if(!await physics.frame(now,track.active&&overlay!=='walk')){requestAnimationFrame(tick);return}
       if(previous!==flight.transits)inputs.clear()
       if(flight.result&&overlay==='walk')tour.exit()
@@ -786,11 +816,16 @@ async function start(){
         document.body.classList.remove('wreck')
         by('replay').hidden=true
         audio.click(flight.result==='docked'||flight.result==='jobDone'?1200:145,.41)
-        show('result');dirty=true
+        if(flight.result==='docked')enterPassage('tian')
+        else show('result')
+        dirty=true
       }
+      if(!berthed&&flight.moored&&!flight.result)enterPassage('port')
       if(sceneTime>3&&budget.sample(interval))world.resolution(budget.scale)
     }
-    if(overlay==='walk'){
+    if(overlay==='transit'){
+      transit.update(elapsed)
+    }else if(overlay==='walk'){
       tour.update(elapsed,duration(flight.time))
       world.draw(sceneTime,null,null,flight.helm.recovery||overlay!=='walk'?null:tour.pose)
     }else if(overlay==='forecast'){

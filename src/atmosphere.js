@@ -110,13 +110,14 @@ function loads(f,profile,rho,speed,direction,dt){
   const facing=Math.abs(V(0,0,1).applyQuaternion(f.q).dot(direction))
   const side=Math.sqrt(Math.max(0,1-facing*facing))
   const [axial,broad,nose,rating,capacity]=hulls[f.hull]
+  const scale=f.variant?.scale??1
   const sail=f.sail?f.rig.spread**2:0
   const lost=f.shedMass/engine(f).dry
-  const area=Math.hypot((axial+4420*sail)*facing,broad*side)*(1-1.52*lost)
+  const area=Math.hypot((axial+4420*sail)*facing,broad*side)*scale**2*(1-1.52*lost)
   const drag=Math.min(speed/dt,pressure*area*(.83+.49*side)/f.mass)
   // Convective heating through an ablative layer, capped by kinetic
   // energy available from the intercepted flow. The skin can cool.
-  const flux=Math.min(.24*rho,profile.k*Math.sqrt(rho/nose))*speed**3
+  const flux=Math.min(.24*rho,profile.k*Math.sqrt(rho/(nose*scale)))*speed**3
   const heating=flux*(1+.48*side+2*sail)/(capacity*1e6)
   const heat=f.heat*Math.exp(-dt/65)+heating*dt
   // A short load pulse can exceed ultimate strength. Sustained loads
@@ -125,7 +126,9 @@ function loads(f,profile,rho,speed,direction,dt){
   const leverage=1+side*1.6+18*sail
   const limit=rating*1000
   const excess=Math.max(0,pressure*leverage-.55*limit)/Math.max(.001,pressure)
-  const cycling=excess*drag*(1+.85*Math.min(1,heat))/(8000*Math.sqrt(rating/32))
+  // Split fatigue between axial loads and bending at spoke/fin roots.
+  // Only the bending contribution grows with the longer moment arm.
+  const cycling=excess*drag*(1+scale)/2*(1+.85*Math.min(1,heat))/(8000*Math.sqrt(rating/32))
   return {pressure,drag,flux,heating,heat,cycling,stress:pressure*leverage/(limit*44)}
 }
 

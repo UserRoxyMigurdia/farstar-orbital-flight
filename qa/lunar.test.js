@@ -26,8 +26,8 @@ test('the yard and streamed ground blend together without an orbital disk',()=>{
   }
 })
 
-function overPad({x=0,z=0,h=.014,sink=2,slide=0,roll=0}={}){
-  const f=new Flight(undefined,'heavy')
+function overPad({hull='heavy',x=0,z=0,h=.014,sink=2,slide=0,roll=0}={}){
+  const f=new Flight(undefined,hull)
   f.started=true
   f.orbitTime=85141
   const {p,v,q,omega}=lunarPose(f.orbitTime)
@@ -40,6 +40,52 @@ function overPad({x=0,z=0,h=.014,sink=2,slide=0,roll=0}={}){
   f.syncAngles()
   return f
 }
+
+test('field braking preserves drift, survives worker handoff and holds the keel clear of the pad',()=>{
+  for(const hull of ['tower','halo']){
+    const f=overPad({hull,h:1.3,sink:3.7,slide:2.6,roll:.09})
+    const initial=lunarState(f)
+    f.advance(empty)
+    assert.ok(f.capturing&&!f.landed)
+    const first=lunarState(f)
+    assert.ok(first.vertical< -3.5&&first.slide>2.4)
+    assert.ok(first.v.distanceTo(initial.v)<8*stepSize)
+    const copy=restoreFlight(new Flight(),structuredClone(snapshot(f)))
+    const descent=new Set(['ControlLeft'])
+    for(let i=0;i<600&&!copy.landed;i++){
+      copy.advance(descent)
+      assert.ok(lunarState(copy).clearance>5)
+    }
+    assert.ok(copy.landed?.pad&&!copy.capturing)
+    assert.equal(copy.result,'')
+    const fuel=copy.fuel
+    for(let i=0;i<1200;i++)copy.advance(empty)
+    const final=lunarState(copy)
+    assert.ok(final.local.x>.5&&final.local.x<2)
+    assert.ok(Math.abs(final.height)<.001&&final.v.length()<.001)
+    assert.ok(Math.abs(final.altitude-copy.variant.hover)<.001)
+    assert.ok(final.clearance>10&&final.clearance<16)
+    assert.equal(copy.fuel,fuel)
+  }
+})
+
+test('overspeed, lateral drift and excessive tilt bypass the field and hit the actual hull',()=>{
+  for(const hull of ['tower','halo']){
+    for(const options of [{sink:4.5},{slide:3.5},{roll:.5},{sink:7000000}]){
+      const f=overPad({hull,...options})
+      f.advance(empty)
+      if(options.sink!==7000000){
+        assert.equal(f.result,'')
+        assert.ok(lunarState(f).height<0&&lunarState(f).clearance>0)
+      }
+      for(let i=0;i<720&&!f.result;i++)f.advance(empty)
+      assert.equal(f.result,'moonImpact')
+      assert.ok(Math.abs(lunarState(f).clearance)<.1)
+      assert.ok(f.impact.velocity.length()>4)
+      assert.ok(!f.capturing&&!f.landed)
+    }
+  }
+})
 
 test('manual soft landing is persistent in the rotating Moon frame, even away from the pad',()=>{
   for(const x of [0,24000]){
@@ -141,8 +187,8 @@ test('a 16× journey from the station to the yard settles on the surface, withou
   assert.ok(lunarState(ship).v.length()<.001)
 })
 
-function overTerrain(axis,h=0){
-  const f=new Flight(undefined,'heavy')
+function overTerrain(axis,h=0,hull='heavy'){
+  const f=new Flight(undefined,hull)
   f.started=true
   const {center,q,velocity,omega}=lunarPose(0)
   const arm=axis.clone().setLength(R)
@@ -154,6 +200,18 @@ function overTerrain(axis,h=0){
   f.syncAngles()
   return f
 }
+
+test('a high ridge under an off-centre fin raises the field berth above its flat-pad datum',()=>{
+  for(const [hull,y,h] of [['tower',.04,10],['halo',.24,2]]){
+    const f=overTerrain(V(1,y,-.076),h,hull)
+    for(let i=0;i<600&&!f.landed&&!f.result;i++)f.advance(empty)
+    const s=lunarState(f)
+    assert.equal(f.landed?.pad,false)
+    assert.ok(s.altitude>skidHeight(f)+1)
+    assert.ok(Math.abs(s.clearance-5)<.01)
+    assert.ok(s.level>.99999)
+  }
+})
 
 test('landing contact and the plotted impact use the same highlands and valleys across Luna',()=>{
   for(const axis of [V(1,0,0),V(-1,0,0),V(0,0,-1),V(.43,-.92,.15)]){

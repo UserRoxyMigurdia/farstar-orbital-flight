@@ -14,7 +14,7 @@ import {engage,release,guidance,manualInput} from './autopilot.js'
 import {harbor,fleet} from './harbor.js'
 import {iceImpact,ringMotion,ringOrbit} from './ring-space.js'
 import {airForces,airSteps,atmospheres,prepareEntry} from './atmosphere.js'
-import {canMatch,dockThrust} from './docking.js'
+import {canMatch,dockThrust,supportElevator} from './docking.js'
 import {tides} from './blackhole.js'
 import {Vector3, Quaternion, Euler, Matrix4} from 'three'
 import {Logbook} from './research.js'
@@ -90,7 +90,9 @@ export class Flight{
     this.fastPrep=false
     this.aligning=false
     this.autopilot=null
+    this.moored=null
     this.landed=null
+    this.capturing=false
     this.job=null
     this.impact=null
     this.wreckTime=0
@@ -178,6 +180,7 @@ export class Flight{
   get courseWorld(){return this.course==='sun'?sunWorld:worlds[this.course]}
   get fast(){return this.keel||this.heavy||this.hull==='falcon'}
   get location(){
+    if(this.moored)return '双阙换乘港'
     if(this.landed)return this.landed.pad?'千帆船厂':'月球表面'
     if(nearMoon(this))return '月球近地'
     return this.solar?'日心空间':this.world.name+'轨道'
@@ -215,7 +218,12 @@ export class Flight{
     if(this.p.lengthSq()<144||stationImpact(this.p,this.orbitTime))return true
     if(!this.heavy&&!this.explorer)return false
     const hit=(x,y,z)=>stationImpact(V(x,y,z).applyQuaternion(this.q).add(this.p),this.orbitTime)
-    if(this.variant)return this.variant.sections.some(([x,y,z])=>hit(x,y,z))
+    if(this.variant){
+      // The station's fixed margin no longer covers the distance from
+      // the first section centre to the nose of a scaled-up hull.
+      if(this.variant.hover&&hit(0,0,-this.variant.nose))return true
+      return this.variant.sections.some(([x,y,z])=>hit(x,y,z))
+    }
     if(this.sail){
       for(let i=0;i<4;i++){
         const a=i*Math.PI/2+Math.PI/4+.08
@@ -262,6 +270,7 @@ export class Flight{
     return (this.low||Math.abs(area.height)<15000)&&area.radius>74520e3&&area.radius<136820e3
   }
   get relative(){
+    if(this.moored&&this.mark===this.moored.id)return V()
     if(earthTarget(this.mark))return facilityMotion(this,this.mark).relative
     if(this.mark==='pod')return this.v.clone().sub(this.job.drift)
     if(this.mark==='world')return targetMotion(this,this.course).relative
@@ -307,7 +316,7 @@ export class Flight{
     this.helm.clear()
   }
   toggleDrive(){
-    if(this.unattended||this.arrival||this.result)return false
+    if(this.unattended||this.arrival||this.result||this.moored&&!this.autopilot)return false
     if(this.sail){
       this.rig.open=!this.rig.open
       this.notify(this.rig.open?'展开光帆　·　注意周边净空':'收回光帆　·　帆杆缩回')
@@ -434,7 +443,7 @@ export class Flight{
   }
   cancelAutopilot(message){return release(this,message)}
   get canAlign(){
-    return !this.landed&&!this.result&&!this.arrival&&!this.unattended&&aimVector(this).lengthSq()>1e-6
+    return !this.moored&&!this.landed&&!this.result&&!this.arrival&&!this.unattended&&aimVector(this).lengthSq()>1e-6
   }
   cancelAlign(){
     if(!this.aligning)return
@@ -459,7 +468,7 @@ export class Flight{
     return true
   }
   steer(x,y,roll=0){
-    if(this.unattended||this.arrival||this.result)return
+    if(this.unattended||this.arrival||this.result||this.moored)return
     if(x||y||roll)this.cancelAutopilot('手动接管')
     if(x||y)this.cancelAlign()
     if(this.modern){this.helm.steer(x,y,roll,this.fieldBurn);this.started=true;return}
@@ -499,7 +508,7 @@ export class Flight{
     }else if(this.low)this.v.sub(this.port.v)
     const rear=this.v.dot(lunarGate?V(0,0,1).applyQuaternion(entry):this.normal)>0
     this.departure={
-      body:this.body,selene:!!lunarGate,
+      body:this.body,selene:!!lunarGate,orientation:this.q.clone(),
       center:(lunarGate?.p??this.gate).clone().sub(this.p).applyQuaternion(inverse),
       motion:this.v.clone().applyQuaternion(inverse),
       rotation:inverse.multiply(entry.clone())
@@ -527,7 +536,7 @@ export class Flight{
     this.messageUntil=0
     if(this.deep)this.p.set(0,0,-233)
     else if(this.low)this.p.copy(this.port.exit)
-    else if(lunarGate)this.p.copy(seleneExit(this.world))
+    else if(lunarGate)this.p.copy(seleneExit(this.world,this.clearance))
     else this.p.copy(this.planetary?this.world.exit:earthExit)
     // Rigid rotation between aperture frames. Crossing from the far side
     // reverses the frame, never the pilot's drift relative to the hull.
@@ -608,6 +617,11 @@ export class Flight{
       if(!this.arrival)this.exited=this.time
       return
     }
+    if(this.moored){
+      if(this.heavy&&this.helm.preparing)this.helm.advance(this,noCommands,dt)
+      supportElevator(this)
+      return
+    }
     if(this.landed){
       const lift=this.heavy?k('ShiftLeft')||k('ShiftRight')||k('KeyU'):k('KeyE')
       const launch=order?.accel.lengthSq()>0||!this.autopilot&&lift
@@ -617,7 +631,9 @@ export class Flight{
         return
       }
     }
-    const a=this.modern?this.helm.advance(this,keys,dt,aim,order?.accel):this.legacy(k,dt,aim,order?.accel)
+    // During the final few seconds of field braking the pilot may keep
+    // holding descent. Don't let the main engines fight the parking field.
+    const a=this.capturing?V():this.modern?this.helm.advance(this,keys,dt,aim,order?.accel):this.legacy(k,dt,aim,order?.accel)
     if(this.landed){
       // Support reaction holds the hull until the lift jets actually
       // overcome surface gravity. Do not reset the valves during spool-up.
@@ -641,7 +657,7 @@ export class Flight{
     const acceleration=this.deep?tides:drift
     const gravity=acceleration(this.p,this.v,this.world)
     if(!this.deep)gravity.add(moonGravity(this.p,this.world,this.orbitTime-dt))
-    if(!this.autopilot&&(this.mark==='port'||this.dockMode))dockThrust(this,keys,dt,gravity,a)
+    if((!this.autopilot||this.autopilot.locking)&&(this.mark==='port'||this.dockMode))dockThrust(this,keys,dt,gravity,a)
     if(this.job?.pod&&this.job.contract?.kind!=='scan'){
       const {pod,drift:velocity,wreck,wreckV}=this.job
       if(wreck){
@@ -753,10 +769,15 @@ export class Flight{
     }
     if(this.body==='earth'&&!this.result&&touchMoon(this,prior,dt))return this.finish()
     if(this.landed)return
-    if(!this.result&&!this.job)receive(this,dt,keys.has(this.heavy?'Enter':'Space'))
+    if(!this.result&&!this.job)receive(this,dt,this.autopilot?.locking||keys.has(this.heavy?'Enter':'Space'))
     if(this.result)return this.finish()
-    const contact=this.deep?this.survey.impact(this.p,this.surveyOffset+15):
+    let contact=this.deep?this.survey.impact(this.p,this.surveyOffset+15):
       this.p.distanceTo(this.world.site)<this.world.span*.5+this.contactRadius
+    if(contact&&!this.deep&&this.variant?.hover){
+      // In a narrow gate a tall fin can pass beside the centreline probe.
+      const site=this.world.site.clone().sub(this.p).applyQuaternion(this.q.clone().invert())
+      contact=this.variant.sections.some(([x,y,z,r])=>site.distanceToSquared(V(x,y,z))<(this.world.span*.5+r)**2)
+    }
     if(contact){
       this.result='contactImpact'
       const target=this.deep?(this.p.distanceTo(sites[1])<this.p.distanceTo(sites[3])?sites[1]:sites[3]):this.world.site
@@ -775,6 +796,7 @@ export class Flight{
     else if(!this.deep&&leaveOrbit(this))this.changedFrame()
   }
   finish(){
+    if(this.result==='docked'&&this.autopilot)this.notify('已抵达天枢　对接锁定')
     this.cancelAutopilot()
     this.cancelAlign()
     this.dockMode=''

@@ -67,6 +67,25 @@ test('ultrafast impulse remains physical when presentation uses slow motion',()=
   assert.ok(rate>0&&rate<.001&&spread*rate<20)
   assert.ok(ship.pieces.every(p=>Number.isFinite(p.velocity.length())))
 })
+test('breakup preserves flight scale and offsets below a resized hull root',()=>{
+  const model=new T.Group()
+  const plate=new T.Mesh(new T.BoxGeometry(4,1,3),new T.MeshStandardMaterial())
+  plate.position.set(-2,11,5)
+  plate.scale.setScalar(2)
+  model.scale.setScalar(1.8)
+  model.add(plate)
+  const bounds=new T.Box3(),vertex=V()
+  for(const part of separateHull(model,'tower',q))for(const mesh of part.group.children){
+    for(const i of mesh.geometry.index.array){
+      vertex.fromBufferAttribute(mesh.geometry.attributes.position,i).applyMatrix4(mesh.matrix)
+      vertex.applyQuaternion(part.rotation).add(part.origin).applyQuaternion(q.clone().invert())
+      bounds.expandByPoint(vertex)
+    }
+  }
+  assert.ok(bounds.getCenter(V()).distanceTo(plate.position.clone().multiplyScalar(1.8))<1e-6)
+  assert.ok(bounds.getSize(V()).distanceTo(V(8,2,6).multiplyScalar(1.8))<1e-6)
+})
+
 test('original triangles are partitioned once and disposed without damaging the source',()=>{
   const model=new T.Group(),mat=new T.MeshStandardMaterial()
   const geo=new T.CylinderGeometry(2,1,13,20,5).rotateX(Math.PI/2)

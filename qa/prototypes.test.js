@@ -61,6 +61,25 @@ test('service plates use one shared set of colour, normal and packed metal/rough
   assert.ok(relief>0)
 })
 
+test('the two field-supported hulls scale their flight dimensions without changing turn authority',()=>{
+  for(const [hull,hover,extent,length,nose,dock,view,ice,first,moment,arm,jet] of [
+    ['tower',138,81,101,36,39,163,96,[0,0,-31,5],555,27,506000],
+    ['halo',72,44,83,28,31,114,62,[0,0,-21,5],355,26,420000]
+  ]){
+    const f=new Flight(undefined,hull),s=f.variant
+    assert.equal(s.scale,1.8)
+    assert.equal(s.hover,hover)
+    assert.deepEqual([f.clearance,s.length,s.nose,f.dockMin,s.view,s.ice],
+      [extent,length,nose,dock,view,ice].map(v=>v*1.8))
+    assert.deepEqual(s.sections[0],first.map(v=>v*1.8))
+    near(s.moments.x,moment*1.8**2)
+    near(s.jets.x*s.arms.x/s.moments.x,jet*arm/moment)
+  }
+  const cargo=new Flight(undefined,'cargo')
+  assert.equal(cargo.clearance,34)
+  assert.equal(cargo.variant.hover,undefined)
+})
+
 test('thermal wear follows both opposed nozzles and stays in local metres on rescaled hulls',()=>{
   for(const scale of [6,13]){
     const ports=[-1,1].map(k=>({type:'main',p:V(k*21,0,0),n:V(k,0,0),r:3}))

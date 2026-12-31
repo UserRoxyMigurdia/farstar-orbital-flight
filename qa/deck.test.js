@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {X,Z,spokeA,spokeB,theta} from '../src/halo-layout.js'
+import {stepDeck} from '../src/deck-layout.js'
 import {Flight} from '../src/flight.js'
 import {deck,walker} from '../src/deck-walk.js'
 
@@ -199,4 +201,71 @@ test('A gate transit preserves the unattended coast and does not restart or skip
   assert.equal(f.fuel,fuel)
   assert.equal(f.power,0)
   assert.ok(f.speed>19)
+})
+
+test('YX-15: walk through the bend, visit all eight districts and return via B',()=>{
+  const w=walker('halo'),p=w.pose
+  const move=(x,z)=>{
+    const dx=x-p.x,dz=z-p.z
+    const step=stepDeck(p,w.layout,dx,dz)
+    assert.ok(Math.hypot(step.dx-dx,step.dz-dz)<.001,'Blocked en route to '+x+', '+z)
+    w.update(0)
+    assert.doesNotMatch(w.layout.guide(p),/NaN|undefined/)
+  }
+  const bend=key=>{
+    w.held.add(key)
+    for(let i=0;i<350;i++){
+      const prev=p.eye.clone(),frame=p.frame
+      w.update(1/60)
+      assert.ok(p.eye.distanceTo(prev)<.041)
+      assert.ok(p.frame.angleTo(frame)<.01)
+      if(p.level===(key==='KeyW'?1:0))break
+    }
+    w.clear()
+    p.vx=p.vz=0
+  }
+  move(0,37)
+  bend('KeyW')
+  assert.equal(p.level,1)
+  assert.equal(w.climb(),false)
+  move(0,spokeA.z)
+  move(spokeA.tx,spokeA.tz)
+  const seen=new Set()
+  for(let j=0;j<=480;j++){
+    const a=theta+Math.PI*j/200
+    move(X*Math.sin(a),Z*Math.cos(a))
+    seen.add(w.layout.zone(p.x,p.z,p.level))
+  }
+  assert.equal(seen.size,8)
+  assert.match(w.layout.guide(p),/B 辐廊/)
+  move(spokeB.x,spokeB.z)
+  move(0,spokeB.z)
+  bend('KeyS')
+  assert.equal(p.level,0)
+  move(0,2.35)
+  assert.ok(p.frame.w>.9999)
+})
+
+test('YX-14: both ladders reach the stern crossover, cargo wells stop foot traffic',()=>{
+  const w=walker('cargo'),p=w.pose
+  const move=(x,z)=>stepDeck(p,w.layout,x-p.x,z-p.z)
+  move(0,deck.ladderZ)
+  move(2.09,deck.ladderZ)
+  assert.ok(w.climb())
+  w.update(5.5)
+  assert.equal(p.level,1)
+  move(3.49,33.4)
+  move(-3.49,33.4)
+  move(-3.49,deck.ladderZ)
+  assert.ok(p.x< -3.4)
+  assert.ok(w.climb())
+  w.update(5.5)
+  assert.equal(p.level,0)
+  move(0,deck.ladderZ)
+  move(0,15)
+  move(3.5,15)
+  assert.ok(p.x>1&&p.x<1.23)
+  move(0,15)
+  move(...w.layout.hatch)
+  assert.ok(p.z>34)
 })

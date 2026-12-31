@@ -84,31 +84,35 @@ function scatter(parent,paths,radius){
 
 // Reuse the rocket's spill lamp while field propulsion is armed. Two local
 // sources pick up relief on the casing without any camera-mounted fill.
-export function fieldLights(root,spill,paths,radius,[x,y,z]){
-  const bloom=scatter(root,paths,radius)
-  const other=new T.PointLight(0xffffff,0,5*radius)
+export function fieldLights(root,spill,paths,radius,[x,y,z],scale=1){
+  const reach=radius*scale
+  const bloom=scatter(root,paths,reach)
+  const other=new T.PointLight(0xffffff,0,5*reach)
   root.add(other)
   const cold=new T.Color(0xb1e6ff),warm=new T.Color(0xff973d)
   const range=spill.distance,normal=spill.color.clone()
   const state={front:0,aft:0,peak:0,tint:cold}
-  return (t,burn,cruise,ready=0)=>{
+  return (t,burn,cruise,ready=0,hold=0)=>{
     const load=cruise?burn.length():0
     const power=Math.min(1,1.24*Math.sqrt(load/2.6))
-    const glow=cruise?.235:T.MathUtils.smoothstep(ready,.805,1)*(.4+.085*Math.sin(t*3.6))
+    // The parking field has a steady cold idle, independent of cruise thrust.
+    const charging=T.MathUtils.smoothstep(ready,.805,1)*(.4+.085*Math.sin(t*3.6))
+    const glow=cruise?.235:Math.max(charging,.18*hold)
+    const active=cruise||hold>0&&glow>charging
     const balance=load>0?.29*burn.z/load:0
     state.front=glow+power*(.71+balance)
     state.aft=glow+power*(.71-balance)
     state.peak=Math.max(state.front,state.aft)
-    state.tint=cruise?cold:warm
-    bloom(state.front,state.aft,cruise)
+    state.tint=active?cold:warm
+    bloom(state.front,state.aft,active)
     if(state.peak>0){
       const depth=z+radius*(state.aft-state.front)
       other.position.set(-x,y,depth)
       spill.position.set(x,y,depth)
       spill.distance=other.distance
-      spill.color.setHex(cruise?0x57bfff:0xff8233)
+      spill.color.setHex(active?0x57bfff:0xff8233)
       other.color.copy(spill.color)
-      other.intensity=spill.intensity=radius*radius*6.2*state.peak**1.55
+      other.intensity=spill.intensity=reach*reach*6.2*state.peak**1.55
     }else{
       spill.color.copy(normal)
       spill.distance=range

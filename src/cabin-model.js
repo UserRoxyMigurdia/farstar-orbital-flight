@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {origin,frame,meshAt,cabinKit} from './cabin-kit.js'
-import {commandDeck} from './bridge.js'
+import {flightRoom} from './ship-decks.js'
+import {layoutOf} from './deck-layout.js'
 import {glazing} from './cabin-glass.js'
 import {flightDeck} from './cabin-screens.js'
 const black=0x11161b,seal=0x15191c,lining=0x343b40,ash=0x626763,alloy=0xa5a9aa,
@@ -339,8 +340,20 @@ function interlocks(scene,k){
   }
 }
 
+// Docked walkers use the flight hardware and instrument texture in the same
+// metric frame as the deck, without adding the flight camera or its lights.
+export function berthedCockpit(room,f){
+  const kit=cabinKit(room)
+  canopy(kit)
+  const deck=flightDeck(room)
+  const dials=dashboard(kit,room,deck,()=>{})
+  kit.build()
+  dials(f,true)
+  deck.update(f,f.time,true)
+}
+
 export function cabinModel(compact){
-  const scene=new T.Scene(),eye=new T.PerspectiveCamera(60,1,.013,32)
+  const scene=new T.Scene(),eye=new T.PerspectiveCamera(60,1,.013,180)
   const key=new T.DirectionalLight(),sky=new T.HemisphereLight(0xcbdffe,0x41566a,.66)
   const consoleLight=new T.PointLight(0x90c6db,.054,1.02)
   const cabinBounce=new T.DirectionalLight(0xa5bbd1,1.19)
@@ -368,6 +381,7 @@ export function cabinModel(compact){
   const k=cabinKit(scene)
   canopy(k)
   const rear=k.joint(origin,()=>k.box(origin,0,0,.728,2.4,1.86,.09,lining))
+  const rooms=new Map()
   let bridge
   const latch=interlocks(scene,k),glass=glazing(scene)
   const dials=dashboard(k,scene,deck,control)
@@ -380,7 +394,7 @@ export function cabinModel(compact){
     const id=pick.intersectObjects(targets,false)[0]?.object.name
     return id&&(modern||id==='lamp'||id==='targetButton'||id==='powerLimit')?id:''
   }
-  const inverse=new T.Quaternion()
+  const inverse=new T.Quaternion(),probeFrame=new T.Quaternion()
   function draw(renderer,cam,f,time,sun,environment,light,walk,offset){
     modern=f.modern
     k.enamel.color.setHex(finishes[f.hull])
@@ -400,13 +414,18 @@ export function cabinModel(compact){
     const aftVisible=f.heavy&&(!!walk||glance>.065)
     rear.visible=!f.heavy
     if(aftVisible){
-      bridge??=commandDeck(scene,compact)
+      const layout=layoutOf(f.hull)
+      if(bridge)bridge.room.visible=false
+      if(!rooms.has(layout))rooms.set(layout,flightRoom(scene,f.hull,compact))
+      bridge=rooms.get(layout)
       bridge.update(walk,f,time,light)
     }
     if(bridge)bridge.room.visible=aftVisible
     scene.environment=environment
-    scene.environmentRotation.setFromQuaternion(inverse)
-    scene.environmentIntensity=(light?.88:.36)+glow*.14
+    probeFrame.copy(inverse)
+    if(sun.probeRotation)probeFrame.multiply(sun.probeRotation)
+    scene.environmentRotation.setFromQuaternion(probeFrame)
+    scene.environmentIntensity=(light?.88:.36)*(sun.probeGain??1)+glow*.14
     key.position.copy(sun.position).applyQuaternion(inverse).setLength(3).add(key.target.position)
     key.color.copy(sun.color)
     key.intensity=sun.intensity*.79

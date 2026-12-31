@@ -161,13 +161,19 @@ vec3 weatherLight(vec3 base,vec3 n,vec3 toward,vec3 sun,float radius,float id,fl
   float incidence=dot(n,s);
   vec3 along=s-n*incidence;
   vec3 tint=id==2.?vec3(1.,.93,.75):id<7.?vec3(1.,.955,.861):vec3(.86,.965,1.);
+  // Shear the high clouds relative to the lower deck. The shadow and
+  // camera intersections are sampled in the same advected coordinates.
+  float shear=windPhase(id,n.y,radius,1.)-windPhase(id,n.y,radius,.5);
+  vec3 highWind=turnGround(n,shear);
+  vec3 highView=turnGround(toward,shear);
+  vec3 highSun=turnGround(sun,shear);
   vec3 origin=advect(n*scale);
   Field lower=fieldAt(origin,faceWeights(n),lod);
   Field low=fieldAt(origin*5.87+.64,faceWeights(n),lod+2.56);
   float bands=billow(origin*7.82)-.5;
   vec3 rgb=base*(.74+.32*lower.h+.17*low.mask+.25*bands-.26*dot(lower.slope,along));
   if(incidence>0.){
-    vec3 shadow=raised(n,sun,.61*height/radius);
+    vec3 shadow=raised(highWind,highSun,.61*height/radius);
     Field cover=fieldAt(advect(shadow*scale)*1.83+.41,faceWeights(shadow),lod+.69);
     rgb*=1.-.48*smoothstep(.35,.72,cover.h);
   }
@@ -182,7 +188,7 @@ vec3 weatherLight(vec3 base,vec3 n,vec3 toward,vec3 sun,float radius,float id,fl
   for(int i=0;i<6;i++){
     if(float(i)>=count||transmission<.027)break;
     float z=1.-(float(i)+.5)*.82/count;
-    vec3 hit=raised(n,toward,z*height/radius);
+    vec3 hit=raised(highWind,highView,z*height/radius);
     vec3 p=advect(hit*scale),w=faceWeights(hit);
     Field top=fieldAt(p*1.83+.41,w,lod+.69);
     vec3 cells=hit*(radius/height+z)*2.26;
@@ -195,7 +201,7 @@ vec3 weatherLight(vec3 base,vec3 n,vec3 toward,vec3 sun,float radius,float id,fl
     float ceiling=.026+top.h*1.06+.21*(top.mask-.48)+.45*turbulence+.24*bands;
     float density=smoothstep(-.093,.195,ceiling-z);
     if(density<.008)continue;
-    float shadow=dust(cells+s*.58);
+    float shadow=dust(cells+highSun*.58);
     float light=.62+.43*z-.32*dot(top.slope,along)
                 +turbulenceScale*(.81*(cloud-shadow)+.28*(curl-.5)+.25*(plume-.5))*resolved;
     vec3 vapor=mix(base,tint,lightLevel*z+.12)*clamp(light,.39,1.31);
@@ -205,7 +211,7 @@ vec3 weatherLight(vec3 base,vec3 n,vec3 toward,vec3 sun,float radius,float id,fl
   }
   rgb=mix(rgb,rgb*transmission+scatter,.58+.42*resolved);
   // A detached translucent sheet of fine, wind-stretched ice crystals.
-  vec3 high=raised(n,toward,1.12*height/radius);
+  vec3 high=raised(highWind,highView,1.12*height/radius);
   Field veil=fieldAt(advect(high*scale)*vec3(3.11,6.67,3.11),faceWeights(high),lod+2.14);
   float frost=smoothstep(.61,.86,veil.mask+.18*(veil.h-.5)+.13*bands);
   rgb=mix(rgb,tint,(id==8.?.51:.29)*frost);

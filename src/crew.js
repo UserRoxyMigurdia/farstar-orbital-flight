@@ -413,6 +413,10 @@ export function animateSuit(root){
     // The simulation supplies the actual ballistic height and velocity.
     // Blend out of the last planted step, tuck at the apex, brace on descent.
     flight=moon&&dt>=0?damp(flight,air?1:0,air?12:22,dt):0
+    // The field carries the suit and pack together. Release both boots
+    // and let the arms drift slowly without borrowing a jet impulse.
+    const floating=p.suspension||0
+    if(floating)flight=floating
     const landing=moon?clamp(p.land||0,0,1):0
     const vy=clamp((p.vy||0)*.6,-1,1),apex=flight*(1-vy*vy)
     const lunar=moon&&p.stage==='walk'&&p.pace>0
@@ -478,10 +482,10 @@ export function animateSuit(root){
       const bend=Math.acos((d*d-.409**2-.417**2)/(2*.409*.417))
       hip.rotation.x=-Math.atan2(step,drop)-Math.atan2(.417*Math.sin(bend),.409+.417*Math.cos(bend))
       knee.rotation.x=bend
-      boot.rotation.x=-hip.rotation.x-bend-Math.atan(rise)+.174*flight*vy
+      boot.rotation.x=-hip.rotation.x-bend-Math.atan(rise)+.174*flight*vy+.18*floating
       boot.rotation.z=Math.atan(across)
       const touch=working&&s>0?.5+.5*Math.sin(t*.7):0
-      const sway=rest*(.013*Math.sin(t*1.12+s)+.011*Math.sin(t*1.77+s))
+      const sway=rest*(.013*Math.sin(t*1.12+s)+.011*Math.sin(t*1.77+s))+.083*floating*Math.sin(t*1.41+s)
       const swing=.074-(moon?.345:.28)*s*a*Math.cos(angle)+.046*s+sway
       const balance=flight*(.33+.081*s)+.16*apex+.128*landing+.09*Math.abs(across)+Math.abs(turn)
       arm.rotation.set(working?-.53-touch*.69:swing-.36*flight-.24*landing-.29*forward,

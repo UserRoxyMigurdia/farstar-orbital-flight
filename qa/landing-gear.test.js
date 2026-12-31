@@ -28,9 +28,20 @@ function feet(craft){
   })
 }
 
-test('all nine folded racks keep rigid links and meet their exact suit and landing footprint',()=>{
+test('hover hulls have no gear in flight or on the pad, even after a hangar swap',()=>{
   const craft=new Group(),update=landingGear(craft)
-  for(const hull of Object.keys(fleet)){
+  assert.deepEqual(Object.keys(fleet).filter(h=>!legs[h]).sort(),['halo','tower'])
+  for(const hull of ['heavy','tower','cargo','halo','heavy']){
+    for(const moon of [null,{height:0}]){
+      update({hull,time:0},moon)
+      assert.ok(craft.children.every(mesh=>mesh.visible===!!legs[hull]))
+    }
+  }
+})
+
+test('all seven folded racks keep rigid links and meet their exact suit and landing footprint',()=>{
+  const craft=new Group(),update=landingGear(craft)
+  for(const hull of Object.keys(legs)){
     const f={hull,time:0}
     update(f,null)
     const original=dimensions(craft)

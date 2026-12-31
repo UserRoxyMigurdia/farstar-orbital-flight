@@ -23,7 +23,7 @@ function landed(hull='heavy',axis=V(0,1,0),tilt=0){
   return restoreFlight(new Flight(),structuredClone(snapshot(f)))
 }
 
-test('every hull can lower the lift, stay parked without its pilot and launch after reboarding',()=>{
+test('every hull can disembark, stay parked without its pilot and launch after reboarding',()=>{
   for(const id of ['heavy','tower','cargo','halo','keel','falcon','transport','torch','sail']){
     const f=landed(id)
     assert.ok(f.leaveSeat(),id)
@@ -50,6 +50,74 @@ test('every hull can lower the lift, stay parked without its pilot and launch af
     f.takeSeat()
     for(let k=0;k<600&&f.landed;k++)f.advance(thrust)
     assert.equal(f.landed,null,id)
+  }
+})
+
+test('ventral doors open before descent and retrieve a walker from either side without jet gas',()=>{
+  for(const id of ['tower','halo'])for(const side of [-1,1]){
+    const f=landed(id),site=liftSite(f),w=moonWalk(f,site),p=w.pose
+    assert.ok(site.field&&site.top<0)
+    assert.equal(p.open,0)
+    w.update(.7)
+    assert.equal(p.open,1)
+    assert.equal(p.height,site.top)
+    w.update(3)
+    assert.equal(p.open,0)
+    assert.equal(p.suspension,1)
+    assert.ok(p.height>p.base&&p.height<site.top)
+    assert.equal(w.board(),false)
+    w.update(10)
+    assert.ok(p.canBoard&&p.range<.001)
+    assert.equal(p.suspension,0)
+    assert.ok(Math.abs(p.floor+skidHeight(f))<.0001)
+    // Traverse straight through the old rail footprint, in both directions.
+    p.yaw=0
+    w.held.add(side>0?'KeyD':'KeyA');w.update(1.2);w.clear();w.update(1)
+    assert.ok(side*(p.x-site.x)>1.9&&p.canBoard)
+    w.jump()
+    assert.ok(!w.board())
+    w.update(6)
+    assert.ok(w.board())
+    const pressure=p.pressure
+    w.update(2)
+    assert.ok(p.height>p.base+2&&p.range<.001)
+    w.update(12)
+    assert.equal(p.stage,'inside')
+    assert.equal(p.open,0)
+    assert.equal(p.pressure,pressure)
+    assert.equal(p.height,site.top)
+  }
+})
+
+test('hovering ships leave clear ground below the wing and ring but arrest a jetpack strike',()=>{
+  for(const id of ['tower','halo']){
+    const f=landed(id),w=moonWalk(f,liftSite(f)),p=w.pose
+    const [x,y,z,r]=f.variant.sections.reduce((a,b)=>a[1]-a[3]<b[1]-b[3]?a:b)
+    w.update(14)
+    Object.assign(p,{x:x-2,z,yaw:0})
+    w.held.add('KeyD');w.update(1.2);w.clear();w.update(1)
+    assert.ok(Math.abs(p.x-x)<.1)
+    w.jump();w.held.add('Space');w.update(2.5)
+    assert.ok(p.floor> -skidHeight(f)+4&&p.floor+1.92<y-r&&p.vy<=0,id)
+    w.clear();w.update(6)
+    assert.ok(!p.airborne)
+  }
+})
+
+test('the field axis reaches sloped off-site regolith and tracks a return through the same door',()=>{
+  for(const id of ['tower','halo']){
+    const f=landed(id,V(.42,-.25,.35).normalize(),.09)
+    const site=liftSite(f),w=moonWalk(f,site),p=w.pose
+    const local=()=>V(p.x,p.floor,p.z).applyQuaternion(p.frame)
+    w.update(4)
+    assert.ok(local().distanceTo(V(site.x,p.height,site.z))<.001)
+    w.update(10)
+    assert.ok(p.canBoard&&Math.abs(p.floor-w.ground(p.x,p.z))<.001)
+    assert.ok(w.board())
+    w.update(4)
+    assert.ok(local().distanceTo(V(site.x,p.height,site.z))<.001)
+    w.update(10)
+    assert.ok(local().distanceTo(V(site.x,site.top,site.z))<.001)
   }
 })
 

@@ -4,6 +4,8 @@ import {Vector3} from 'three'
 import {Flight,stepSize} from '../src/flight.js'
 import {gateSite,seleneState,seleneNear,tuneGate,sweepSelene,linkProgress,remoteAddress} from '../src/selene.js'
 import {seleneOpening} from '../src/lunar-gate-glsl.js'
+import {gateSignal} from '../src/gate-console.js'
+import {reflectionClock} from '../src/gate-light.js'
 import {restoreFlight,snapshot} from '../src/sim-core.js'
 import {facilityVisible} from '../src/earthworks.js'
 import {luna} from '../src/lunar.js'
@@ -16,6 +18,55 @@ function trial(){
   assert.ok(f.startFacility('selene'))
   return f
 }
+test('primary transponder follows actual gate distance and suppresses outbound chatter',()=>{
+  const f=new Flight()
+  const start=gateSignal(f)
+  assert.ok(start.target&&start.distance>1000)
+  assert.equal(gateSignal(trial()),null)
+  f.p.copy(f.gate).addScaledVector(f.normal,f.aperture*13)
+  assert.equal(gateSignal(f),null)
+  f.mark='port'
+  f.p.copy(f.gate).addScaledVector(f.normal,460)
+  f.v.copy(f.normal).multiplyScalar(-3)
+  assert.equal(gateSignal(f).target,false)
+  f.v.negate()
+  assert.equal(gateSignal(f),null)
+  f.mark='gate'
+  f.field=.45
+  assert.equal(gateSignal(f),null)
+  f.cross()
+  assert.equal(gateSignal(f),null)
+})
+
+test('gate reflections follow the window, preserve the entry frame and refresh at emergence',()=>{
+  let f=new Flight()
+  const sample=reflectionClock(),relative=V(0,0,1000)
+  const pass=(link=9,map=null)=>sample(f,null,map,link,.91,relative,228)
+  assert.equal(pass(),2)
+  assert.equal(pass(),0)
+  assert.equal(pass(6),2)
+  const decoded={}
+  assert.equal(pass(6,decoded),2)
+  relative.z=200
+  f.orbitTime+=.3
+  assert.equal(pass(6,decoded),2)
+  assert.equal(pass(6,decoded),0)
+  const q=f.q.clone()
+  f.cross()
+  f=restoreFlight(new Flight(),structuredClone(snapshot(f)))
+  assert.ok(f.departure.orientation.equals(q))
+  assert.equal(pass(),0)
+  f.arrival=.78
+  assert.equal(pass(),1)
+  assert.equal(pass(),0)
+  f.arrival=.24
+  assert.equal(pass(),1)
+  f.arrival=0
+  assert.equal(pass(3),2)
+  relative.z=1e5
+  assert.equal(pass(3),1)
+  assert.equal(pass(3),0)
+})
 test('SELENE orbits Luna and terminal visibility follows both solid bodies',()=>{
   const radius=luna.radius+gateSite.altitude
   for(const t of [0,50,3127,75082]){

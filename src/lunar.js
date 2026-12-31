@@ -3,6 +3,7 @@ import {earthMoon,moonOrbit,sunDirection} from './solar.js'
 import {worlds} from './system.js'
 import {fade,lunarRelief,peakLimit} from './lunar-relief.js'
 import {apronRadius,yardRadius,yardGround} from './lunar-layout.js'
+import {prototypes} from './prototypes.js'
 
 const V=(...a)=>new Vector3(...a),Q=()=>new Quaternion()
 const cross=(a,b)=>V().crossVectors(a,b)
@@ -48,9 +49,28 @@ export function cameraClearance(s,offset){
   return terrainClearance(eye.x,eye.y+luna.radius,eye.z)
 }
 
-// Clearance to the extended skids, in metres, along the ship's local Y.
-const heights={heavy:12.3,tower:71,cargo:14.9,halo:36.5,torch:20,sail:8.1,keel:8,falcon:3,transport:4}
-export const skidHeight=f=>heights[f.hull]??6
+// Centre height at rest, including the standoff of field-supported ships.
+const heights={heavy:12.3,cargo:14.9,torch:20,sail:8.1,keel:8,falcon:3,transport:4}
+export const skidHeight=f=>prototypes[f.hull]?.hover??heights[f.hull]??6
+
+// The lowest fin is well aft of the tower's centre. Sample terrain under
+// the section spheres, trimming their overlapping margins at the keel.
+function hullGap(spec,q,x,y,z,altitude){
+  const p=V()
+  // Far from the surface project the same hull onto the local horizon.
+  // Blend near the terrain so rolling in flight never swaps reference axes.
+  const flat=fade(2*spec.extent,3*spec.extent,altitude)
+  const up=flat?V(x,y,z).normalize():null
+  let gap=Infinity
+  for(const [a,b,c,r] of spec.sections){
+    p.set(a,b,c).applyQuaternion(q)
+    const ground=flat<1?terrainClearance(x+p.x,y+p.y,z+p.z):0
+    const plane=flat?altitude+p.dot(up):0
+    gap=Math.min(gap,ground+(plane-ground)*flat-Math.min(r,spec.keel+b))
+  }
+  return gap
+}
+const reserve=5
 export function lunarState(f,t=f.orbitTime,pose=lunarPose(t)){
   const {center,velocity,q,omega,p}=pose
   const arm=f.p.clone().sub(center)
@@ -62,7 +82,13 @@ export function lunarState(f,t=f.orbitTime,pose=lunarPose(t)){
   const v=f.v.clone().sub(velocity).sub(cross(omega,arm))
   const vertical=v.dot(up),slide=Math.sqrt(Math.max(0,v.lengthSq()-vertical*vertical))
   const level=V(0,1,0).applyQuaternion(f.q).dot(up)
-  return {pose,local,up,v,altitude,vertical,slide,level,height:altitude-skidHeight(f),pad:near&&range<apronRadius}
+  let height=altitude-skidHeight(f),clearance=height
+  const spec=prototypes[f.hull]
+  if(spec?.hover){
+    clearance=hullGap(spec,q.clone().invert().multiply(f.q),local.x,local.y+luna.radius,local.z,altitude)
+    height=Math.min(height,clearance-reserve)
+  }
+  return {pose,local,up,v,altitude,vertical,slide,level,height,clearance,pad:near&&range<apronRadius}
 }
 export function nearMoon(f,margin=200000){
   if(f.body!=='earth')return false
@@ -86,13 +112,17 @@ export function support(f){
 
 // March in the body frame. A fast grazing path may cross a rim and return
 // to clear space between physics ticks without ever reaching mean radius.
-function firstContact(from,to,skid){
+function firstContact(from,to,skid,spec,orientation){
   const d=to.clone().sub(from),length=d.length()
   if(!length)return null
   d.divideScalar(length)
   const t=Math.max(0,Math.min(length,-from.dot(d)))
   if(from.clone().addScaledVector(d,t).length()>luna.radius+peakLimit+skid)return null
-  const gap=u=>terrainClearance(from.x+d.x*u,from.y+d.y*u,from.z+d.z*u)-skid
+  const gap=u=>{
+    const x=from.x+d.x*u,y=from.y+d.y*u,z=from.z+d.z*u
+    const h=terrainClearance(x,y,z)
+    return spec&&h<2*spec.extent?hullGap(spec,orientation,x,y,z,h):h-skid
+  }
   let lo=0,hi=0
   while(true){
     const h=gap(hi)
@@ -129,19 +159,43 @@ export function steepGround(f,s){
   return surfaceNormal(f,point).dot(point.normalize())<gradeLimit
 }
 
+// Arrest drift with a bounded impulse in the rotating lunar frame. The
+// field can start only inside the low-speed capture envelope. A failed
+// approach continues in free flight all the way to actual hull contact.
+function hoverBrake(f,s,dt){
+  if(!f.capturing){
+    f.capturing=true
+    f.cancelAlign()
+    f.helm.clear()
+    f.power=f.helm.acceleration=0
+    f.burn.setScalar(0)
+  }
+  const target=Math.max(-2.4,Math.min(2.4,-2*s.height))
+  const impulse=s.up.clone().multiplyScalar(target).sub(s.v).clampLength(0,6*dt)
+  f.v.add(impulse)
+  const level=Q().setFromUnitVectors(V(0,1,0).applyQuaternion(f.q),s.up)
+  f.q.rotateTowards(level.multiply(f.q),.24*dt)
+  f.spin.multiplyScalar(Math.exp(-5*dt))
+  f.syncAngles()
+  return Math.abs(s.height)<.015&&s.v.length()<.06&&s.level>.999998
+}
+
 export function touchMoon(f,prior,dt){
   if(!nearMoon(f,f.p.distanceTo(prior)+peakLimit+400))return false
   const s=lunarState(f),{up,v,pose}=s
   const len=v.length()*dt
-  if(s.height>0&&(len<1||s.height>len*2))return false
+  const hover=f.variant?.hover
+  const capturing=hover&&(f.capturing||s.height<=1.5&&s.height>=-3&&s.vertical<=0)
+  if(!capturing&&s.clearance>0&&(len<1||s.clearance>len*2))return false
   const inverse=pose.q.clone().invert()
   const offset=s.local.clone()
   offset.y+=luna.radius
   if(len>=1){
     const prev=lunarPose(f.orbitTime-dt)
     const start=prior.clone().sub(prev.center).applyQuaternion(prev.q.invert())
-    const contact=firstContact(start,offset,skidHeight(f))
-    if(!contact&&s.height>0)return false
+    const contact=hover?firstContact(start,offset,f.variant.extent,f.variant,inverse.clone().multiply(f.q)):
+      firstContact(start,offset,skidHeight(f))
+    if(!contact&&s.clearance>0)return false
     if(contact){
       offset.copy(contact)
       f.p.copy(contact).applyQuaternion(pose.q).add(pose.center)
@@ -149,7 +203,13 @@ export function touchMoon(f,prior,dt){
     }
   }
   const normal=surfaceNormal(f,offset).applyQuaternion(pose.q)
-  if(s.vertical < -4||s.slide>3||s.level<.94||f.rig?.spread>.02||f.spin.length()>.28||len>=1||normal.dot(up)<gradeLimit){
+  const unsafe=s.vertical < -4||s.slide>3||s.level<.94||f.rig?.spread>.02||f.spin.length()>.28||len>=1||normal.dot(up)<gradeLimit
+  if(hover&&s.clearance>0&&len<1){
+    if(!f.capturing&&unsafe)return false
+    if(!hoverBrake(f,s,dt))return false
+    f.capturing=false
+  }else if(hover||unsafe){
+    f.capturing=false
     f.impact={kind:'moonImpact',normal,velocity:v,otherMass:Infinity}
     f.result='moonImpact'
     return true
@@ -159,17 +219,18 @@ export function touchMoon(f,prior,dt){
   if(f.heavy&&(f.cruise||f.helm.preparing))f.helm.disarm(f)
   f.cruise=f.fastPrep=false
   f.helm.clear()
-  // The undercarriage absorbs the small impulse, then static contact
-  // follows the rotating surface. The ship still advances in orbit time.
+  // The parking field holds local vertical even on sloping ground.
+  // Contact gear instead conforms to the terrain normal.
   const localUp=offset.clone().normalize()
-  for(let i=0;i<3;i++){
+  if(hover)offset.addScaledVector(localUp,-s.height)
+  else for(let i=0;i<3;i++){
     const h=terrainClearance(offset.x,offset.y,offset.z)-skidHeight(f)
     if(Math.abs(h)<1e-6)break
     offset.addScaledVector(localUp,-h)
   }
-  const level=Q().setFromUnitVectors(V(0,1,0).applyQuaternion(f.q),normal)
+  const level=Q().setFromUnitVectors(V(0,1,0).applyQuaternion(f.q),hover?up:normal)
   f.landed={offset,orientation:inverse.multiply(level).multiply(f.q),pad:s.pad}
   support(f)
-  f.notify(s.pad?'已降落千帆　停机坪锁定':'月面着陆　发动机关闭')
+  f.notify(hover?(s.pad?'千帆船厂　悬浮锁定':'月面悬浮　位置锁定'):s.pad?'已降落千帆　停机坪锁定':'月面着陆　发动机关闭')
   return false
 }

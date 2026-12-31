@@ -12,6 +12,9 @@ export const legs=[
     call:'救生舱正在漂移。靠近后反推减速，再投出回收索。',done:'“收到，绞盘在动了。两个人都在。谢谢你们来接我们。”'}
 ]
 export const podMass=3200,podRadius=3.6,reach=150,lockSpeed=6
+// A line is paid out from the capture frame. Leave room to brake and
+// reel in even on a hull whose frame is beyond the original 150 m reach.
+export const lineReach=berth=>Math.max(reach,Math.ceil(berth+46))
 const scanSeconds=6,captureSeconds=2
 const reelRate=7,fastReelRate=19
 const nose=V(0,0,-1)
@@ -46,6 +49,7 @@ export function launchRescue(f,index){
     j.drift=V(-.7,.08,-1.2)
     f.v.copy(j.drift).addScaledVector(shadow,11)
     j.berth=f.contactRadius+podRadius+19
+    j.reach=lineReach(j.berth)
   }
   f.visited.add(f.body)
   f.syncAngles()

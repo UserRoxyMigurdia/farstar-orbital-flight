@@ -1,9 +1,40 @@
-import {Vector3} from 'three'
+import {Vector3,Quaternion} from 'three'
+import {elevator,facilityState} from './earthworks.js'
 import {engine,fireJets} from './thrusters.js'
 
 export const approachRadius=2000,lockOffset=4,axisLimit=12,matchTolerance=.005
 const V=(...args)=>new Vector3(...args)
 const corridorCos=Math.cos(axisLimit*Math.PI/180)
+
+// Positions along the transfer bridge are in the co-rotating port frame.
+// Each ship meets the lock at its nose, with a small stand-off for the seal.
+export const sealDepth=f=>Math.max(f.dockMin,f.variant?.hover?0:f.contactRadius)+1
+export function elevatorTarget(f,side,distance=sealDepth(f)){
+  const {p,v,q,omega}=facilityState('shuangque',f.orbitTime)
+  const arm=V(0,elevator.dockY,side*(elevator.dockZ+distance)).applyQuaternion(q)
+  p.add(arm)
+  v.add(V().crossVectors(omega,arm))
+  if(side<0)q.multiply(halfTurn)
+  return {p,v,q,omega}
+}
+const halfTurn=new Quaternion(0,1,0,0)
+export function supportElevator(f){
+  if(!f.moored)return
+  const {p,v,q,omega}=elevatorTarget(f,f.moored.side)
+  f.p.copy(p);f.v.copy(v);f.q.copy(q)
+  f.spin.copy(omega).applyQuaternion(q.invert())
+  f.syncAngles()
+  f.power=0;f.burn.setScalar(0)
+}
+export function departElevator(f){
+  if(!f.moored||f.unattended||f.autopilot)return false
+  supportElevator(f)
+  // Pneumatic push-off imparts a small positive separation velocity.
+  f.v.add(V(0,0,2).applyQuaternion(f.q))
+  f.moored=null
+  f.notify('双阙　已脱锁　反推离港')
+  return true
+}
 
 export function canMatch(f){
   return !f.unattended&&f.body==='earth'&&f.mark==='port'&&!f.arrival&&!f.result&&

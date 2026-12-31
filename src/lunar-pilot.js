@@ -82,7 +82,7 @@ export function descent(f,ap,s){
   }
   acc.y=clamp((vertical-velocity.y)*1.85,field?26:1.3)
   const accel=acc.applyQuaternion(q).add(liftBias(f,pose,v))
-  const phase=height<40?'垂直着陆':pad?'月面下降':'进近千帆'
+  const phase=f.capturing?'悬浮制动':height<40?(f.variant?.hover?'垂直悬停':'垂直着陆'):pad?'月面下降':'进近千帆'
   const limit=height<3?1:height<50?4:16
   return {aim,accel,phase,limit}
 }

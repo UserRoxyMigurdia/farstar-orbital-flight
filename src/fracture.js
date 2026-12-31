@@ -161,7 +161,7 @@ export function separateHull(model,hull,q){
       const z=Math.floor((origin.z/length+.5)*cells)
       const shell=origin.x**2+origin.y**2>(length*.084)**2
       const angle=Math.atan2(origin.y,origin.x)+(z%2)*.28
-      const key=hull==='tower'?Math.floor(origin.y/7)*12+z:hull==='halo'&&shell?
+      const key=hull==='tower'?Math.floor(origin.y/(7*model.scale.y))*12+z:hull==='halo'&&shell?
         500+Math.floor((angle+Math.PI)*18/(2*Math.PI)):z*8+(shell?1+Math.floor((angle+7)*6/(2*Math.PI))%6:0)
       if(!zones.has(key))zones.set(key,{group:new T.Group(),area:0,center:V(),radius2:0})
       const part=zones.get(key)
@@ -196,7 +196,8 @@ export function separateHull(model,hull,q){
     if(node.isMesh)split(node,matrix)
     for(const child of node.children)visit(child,matrix)
   }
-  for(const node of model.children)visit(node,new T.Matrix4())
+  const root=new T.Matrix4().makeScale(model.scale.x,model.scale.y,model.scale.z)
+  for(const node of model.children)visit(node,root)
   const chunks=[]
   for(const part of zones.values()){
     const center=part.center.divideScalar(part.area)

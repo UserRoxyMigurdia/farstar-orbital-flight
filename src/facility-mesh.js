@@ -3,8 +3,10 @@ import {lunarOpacity} from './lunar-detail.js'
 import {padShadow} from './landing-gear.js'
 import {createLunarYard,warmLunarYard} from './lunar-yard.js'
 import {catalog,modelOf} from '../design/earthworks/catalog.js'
-import {beam,box,foil,group,pi,sym,tube} from '../design/earthworks/kit.js'
-import {elevator,facilities,facilityState,facilityVisible} from './earthworks.js'
+import {stopAssembly,apex} from './tether-stops.js'
+import {sealDepth} from './docking.js'
+import {amber,beam,box,circle,copper,foil,glass,group,hoop,pi,polar,sym,tube} from '../design/earthworks/kit.js'
+import {elevator,tetherStops,facilities,facilityState,facilityVisible} from './earthworks.js'
 import {AssetCache} from './residency.js'
 
 const V=(...args)=>new T.Vector3(...args)
@@ -136,6 +138,68 @@ function silhouette(g,id){
   }
 }
 
+// Two pressurised transfer tunnels extend from the centre bridge. Build in
+// flight metres, before merging the collars into the existing station draw.
+function transferPorts(g,span){
+  const unit=124/span
+  for(const side of sym){
+    const mount=group(g,[0,elevator.dockY*unit,side*elevator.dockZ*unit],[0,-side*pi/2,0])
+    mount.scale.setScalar(unit)
+    tube(mount,[-46,0,0],78,13,.61,10,24)
+    for(let i=0;i<7;i++){
+      const x=-77+i*10
+      tube(mount,[x,0,0],4.4,14.2,i===0||i===6?copper:.81,14.2,24)
+      tube(mount,[x+2.4,0,0],.62,14.3,.32,14.3,24)
+    }
+    circle(8,(a,i)=>{
+      beam(mount,polar(-83,38,a),polar(-23,13,a),2.2,.67)
+      beam(mount,polar(-83,19,a),polar(-22,13,a),1.65,.88)
+      box(mount,polar(-46,15.2,a),[57,2.1,3.1],.32,0,[a,0,0])
+      for(let j=0;j<6;j++)box(mount,polar(-72+j*10,16.35,a),[5,.31,2.3],i%2?.69:amber,0,[a,0,0])
+    })
+    tube(mount,[-11,0,0],8,16.8,.54,16.8,32)
+    tube(mount,[-6.8,0,0],1.7,14.6,.28,14.6,32)
+    tube(mount,[-4.9,0,0],3,7.1,.93,6.2,24)
+    tube(mount,[-2.1,0,0],2.6,5.2,.32,5.2,24)
+    tube(mount,[-.46,0,0],.91,3.6,.86,3.6,24)
+    hoop(mount,[-.2,0,0],2.7,.18,copper,32)
+    hoop(mount,[-6.4,0,0],12.7,.54,.86,48)
+    circle(16,(a,i)=>{
+      box(mount,polar(-5.8,10,a),[1.1,4.4,2.9],i%2?.82:.64,0,[a,0,0])
+      box(mount,polar(-5.1,10,a),[.45,2.87,1.54],i%4?glass:amber,0,[a,0,0])
+      if(i%2)return
+      box(mount,polar(-3.7,5.9,a),[4.3,1.49,1.95],.48,0,[a,0,0])
+      box(mount,polar(-1.4,5.9,a),[.35,1.11,1.5],amber,0,[a,0,0])
+    })
+    for(const k of sym){
+      box(mount,[-.09,0,k*1.03],[.3,3.65,2],.27)
+      box(mount,[.1,0,k*.31],[.1,2.8,.18],amber)
+    }
+  }
+}
+
+function pressureSeal(mesh){
+  const seal=modelOf({code:'SQ',name:'Transfer seal',build(g){
+    tube(g,[0,0,0],1,1.82,.29,1.82,24)
+    for(let i=-4;i<=4;i++)tube(g,[i*.11,0,0],.056,2,Math.abs(i)===4?copper:.69,2,24)
+  }})
+  seal.material=mesh.material
+  seal.castShadow=seal.receiveShadow=true
+  seal.visible=false
+  mesh.add(seal)
+  mesh.userData.lockView=f=>{
+    const amount=f.moored?1:T.MathUtils.smoothstep(f.autopilot?.latch??0,0,1.8)
+    seal.visible=amount>0
+    if(!amount)return
+    const side=f.moored?.side??f.autopilot.berthSide
+    const nose=f.variant?.nose??f.explorer?.nose??(f.heavy?27:f.keel?11:6.5)
+    const length=(sealDepth(f)-nose+1.85)*amount
+    seal.position.set(0,elevator.dockY,side*(elevator.dockZ+length/2))
+    seal.rotation.y=-side*pi/2
+    seal.scale.x=length
+  }
+}
+
 export function makeFacilityModel(site,detail=true){
   if(site.lunar)return createLunarYard()
   const design=catalog.find(item=>item.code===site.code)
@@ -143,6 +207,7 @@ export function makeFacilityModel(site,detail=true){
     if(!detail)return silhouette(g,site.id)
     design.build(g)
     if(site.id==='shuangque'){
+      transferPorts(g,site.span)
       // Transition from each four-ribbon shaft to the single long bundle.
       for(const s of sym)for(const k of sym){
         box(g,[s*24,k*61.52,0],[6.65,.96,4.55],.49)
@@ -155,6 +220,7 @@ export function makeFacilityModel(site,detail=true){
   mesh.geometry.scale(scale,scale,scale)
   mesh.material=detail?cladding(site.id==='yangang'):new T.MeshStandardMaterial({vertexColors:true,color:0xc9c9c9,metalness:.34,roughness:.6})
   mesh.castShadow=mesh.receiveShadow=detail
+  if(detail&&site.id==='shuangque')pressureSeal(mesh)
   return mesh
 }
 
@@ -183,6 +249,14 @@ function makeTethers(installation){
     body.userData.side=side
     groupMesh.add(body)
   }
+  // Keep the existing counterweights and attach the release tracks above
+  // their end caps. The release lanes are visual landmarks only.
+  const rail=apex()
+  rail.name='B05-2 远弦'
+  rail.geometry.scale(1/121,1/121,1/121)
+  rail.geometry.translate(0,1.31,0)
+  for(const cap of groupMesh.children)if(cap.userData.side)cap.add(rail.clone())
+  const stops=new Map()
   const render=installation(groupMesh,12000,0,0)
   return (eye,q,portY,renderer,camera,sun,env,focal)=>{
     wire.count=0
@@ -217,8 +291,29 @@ function makeTethers(installation){
       wire.instanceMatrix.needsUpdate=true
       wire.computeBoundingSphere()
     }
+    for(const stop of tetherStops){
+      const offset=V(stop.x,anchorY+stop.height,stop.z).sub(eye)
+      const d=offset.length()
+      if(d>focal*176){
+        const mesh=stops.get(stop)
+        if(mesh)mesh.visible=false
+        continue
+      }
+      if(!stops.has(stop)){
+        const mesh=stopAssembly(stop)
+        mesh.userData.station=true
+        groupMesh.add(mesh)
+        stops.set(stop,mesh)
+      }
+      const mesh=stops.get(stop)
+      const scale=Math.min(1,camera.far*.98/(d+260))
+      mesh.visible=true
+      mesh.position.copy(offset).applyQuaternion(q).multiplyScalar(scale).add(camera.position)
+      mesh.quaternion.copy(q)
+      mesh.scale.setScalar(scale)
+    }
     for(const body of groupMesh.children){
-      if(body===wire)continue
+      if(body===wire||body.userData.station)continue
       const s=body.userData.side,r=s?tipRadius:anchorRadius
       body.position.set(s*cableX,s?tipY:anchorY,0).sub(eye)
       const d=body.position.length()
@@ -312,6 +407,7 @@ export function makeFacilities(installation,retain,compact){
       mesh.position.copy(sphere.center)
       mesh.quaternion.copy(q)
       mesh.scale.setScalar(scale)
+      mesh.userData.lockView?.(f)
       entry.shadow?.(sun,f,range)
       render(renderer,camera,light,env,false,scale)
       visible.push({mesh,id:site.id,tolerance:.014*range*scale})

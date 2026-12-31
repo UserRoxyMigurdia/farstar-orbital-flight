@@ -191,10 +191,11 @@ function bootTrail(){
   return {scene,update}
 }
 
-// Created on the first sortie only. All nine hulls use the same suit and
-// elevator. The rotating ship is the origin of the exterior scene.
+// The rotating ship is the origin of the exterior scene. Only ships
+// with a mechanical hoist need the cable and platform geometry.
 export function createEVA(craft){
-  const surface=new T.Group(),lift=createLift(),trail=bootTrail()
+  const surface=new T.Group(),trail=bootTrail()
+  let lift
   const stones=renderRocks(surface)
   const {player}=pressureSuit(),pose=animateSuit(player),jet=jetPack(player,trail.scene)
   // Render the same articulated silhouette in the shadow pass when the
@@ -209,13 +210,17 @@ export function createEVA(craft){
   })
   const lamp=new T.SpotLight(0xecf4ff,0,19,.56,.51,2)
   surface.add(player,lamp,lamp.target)
-  craft.add(surface,lift.root)
+  craft.add(surface)
   return {
     update(f,p,camera){
-      surface.visible=lift.root.visible=!!p
+      surface.visible=!!p
+      if(lift)lift.root.visible=!!p&&!p.site.field
       if(!p)return
       surface.quaternion.copy(p.frame)
-      lift.update(f,p.site,p.base,p.height)
+      if(!p.site.field){
+        if(!lift){lift=createLift();craft.add(lift.root)}
+        lift.update(f,p.site,p.base,p.height)
+      }
       pose(p)
       jet.update(p)
       stones(p.rocks)

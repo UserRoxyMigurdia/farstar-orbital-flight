@@ -12,6 +12,25 @@
 <canvas id="world" aria-label="远星手动轨道飞行"></canvas>
 <div id="shade"><div id="strain"></div></div>
 <div id="replay" hidden></div>
+<section id="transit" hidden aria-label="接驳步行与太空电梯">
+  <header>
+    <div><b id="liftStation"></b><small id="liftDetail"></small></div>
+    <div id="liftHeight"></div>
+    <button id="liftSpeed" hidden title="切换行程倍率 (8)">1×</button>
+    <button id="liftWindow" hidden title="观景 / 走动 (V)">观景</button>
+    <button id="liftExterior" hidden title="外部视角 (X)">外景</button>
+    <button id="liftCamera" title="切换视角 (C)">第一人称</button>
+    <button id="liftPause" title="暂停 (P)">暂停</button>
+  </header>
+  <div id="liftMeter" hidden><i></i></div>
+  <div id="liftPad" aria-label="行走摇杆"><i></i></div>
+  <button id="liftRun" aria-pressed="false">快走</button>
+  <div id="liftGuide"><span id="liftHint"></span>
+    <button id="liftUse" hidden><kbd>F</kbd><b></b></button>
+  </div>
+  <footer>W A S D　行走　　 Shift　快走　　 拖动 / 方向键　环顾　　 C　视角　　 X　外景　　 H　隐藏界面</footer>
+  <div id="liftHold" hidden><button id="liftResume">继续行程</button></div>
+</section>
 <section id="walk" hidden aria-label="舱内及月面步行">
   <header><span id="walkShip"></span><span id="walkState"></span>
     <div id="walkMotion"><span id="walkTime"></span><span id="walkSpeed"></span></div>
@@ -63,6 +82,10 @@
     <span id="gateSwitch" hidden></span>
     <span id="gateMeter" hidden></span>
   </button>
+  <div id="elevatorLink" hidden>
+    <small>双阙　/　换乘港已锁紧</small>
+    <button id="departLift"><kbd>S</kbd> 离港</button>
+  </div>
   <button id="evaButton" aria-keyshortcuts="B" hidden>月面出舱 <kbd>B</kbd></button>
   <button id="quickRun" hidden aria-label="天枢外勤 (7)">
     <svg viewBox="0 0 44 44" fill="none" stroke="currentColor"><circle cx="22" cy="22" r="14"/><ellipse cx="22" cy="22" rx="22" ry="6" transform="rotate(-34 22 22)"/><circle cx="33" cy="10" r="2.5" fill="currentColor"/></svg>
@@ -411,7 +434,7 @@
       <button id="workMenu" hidden>天枢外勤</button>
       <button id="jobMenu" hidden>搜救行动</button>
       <button id="retryRing" hidden>重飞环隙</button>
-      <button id="again">重新出航</button><button id="refuel" hidden>补给并离站</button>
+      <button id="again">重新出航</button>
       <button id="instructions">操作指南</button>
       <button id="sound">关闭音效</button>
     </div>

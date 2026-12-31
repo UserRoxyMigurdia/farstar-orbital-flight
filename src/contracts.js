@@ -1,6 +1,6 @@
 import {Vector3} from 'three'
 import {planetList} from './system.js'
-import {capsule,podRadius} from './rescue.js'
+import {capsule,podRadius,lineReach} from './rescue.js'
 
 const V=(...a)=>new Vector3(...a)
 const types=['scan','salvage','rescue']
@@ -85,9 +85,10 @@ export function startContract(f,c,port){
   const axis=f.world.up.clone().negate().lerp(V(.18,.04,-1),.44).normalize()
   f.q.setFromUnitVectors(V(0,0,-1),axis)
   f.syncAngles()
+  const berth=f.contactRadius+podRadius+19
   const j=f.job={contract:c,phase:0,progress:0,breaks:0,axis,count:0,
-    drift:V(),pod:f.p.clone(),berth:f.contactRadius+podRadius+19,
-    reach:port.line?190:150,band:port.array?105:76}
+    drift:V(),pod:f.p.clone(),berth,
+    reach:lineReach(berth)+(port.line?40:0),band:port.array?105:76}
   if(scan){
     j.pod.addScaledVector(axis,175)
     f.v.copy(axis).multiplyScalar(10)

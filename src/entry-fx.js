@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {prototypes} from './prototypes.js'
 
 const V=(...v)=>new T.Vector3(...v)
 const clamp=T.MathUtils.clamp
@@ -8,6 +9,9 @@ const sizes={
   transport:[5,4,7,7],falcon:[6,3,8,8],keel:[7,6,11,11],heavy:[9.2,8,27,27],
   tower:[10,40,34,43,-15],cargo:[14,19,24,26,6],halo:[41,33,25,24],
   sail:[7,7,21,21],torch:[6,6,51,51]
+}
+for(const [hull,spec] of Object.entries(prototypes)){
+  if(spec.scale)sizes[hull]=sizes[hull].map(n=>n*spec.scale)
 }
 export function entryCamera(f,camera,zoom,cloud){
   const {up,direction}=f.air

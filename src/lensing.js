@@ -223,7 +223,10 @@ void main(){
     vec2 angle=coords*vec2(3.14159265,1.57079633);
     rd=vec3(cos(angle.x)*cos(angle.y),sin(angle.y),sin(angle.x)*cos(angle.y));
     remote=false; amount=0.;
-  }else if(liveID!=0.&&!remote&&amount<1.)rgb=gateway(rd,remote);
+  }
+  // A nearby aperture contributes actual radiance from its destination
+  // to the hull and cockpit. Distant probes sample the local sky alone.
+  if((probePass<.5||probePass>1.5)&&liveID!=0.&&!remote&&amount<1.)rgb=gateway(rd,remote);
   if(amount>0.){
     vec3 ray;
     float weight;
@@ -262,7 +265,7 @@ void main(){
     if(probePass>.5){
       // The direct sun is sampled separately by a shadow-casting light.
       if(id!=9.)light=pow(clamp(light,0.,1.),vec3(2.2));
-      gl_FragColor=vec4(light,1.);
+      gl_FragColor=vec4(light+rgb,1.);
       return;
     }
     if(!remote&&layer.w>0.)light=entering(light,rd,id);

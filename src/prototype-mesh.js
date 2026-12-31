@@ -2,7 +2,9 @@ import * as T from 'three'
 import {decode} from '../design/lineage.js'
 import {tower,cargo,torus} from '../design/ships.js'
 import {group,box,tube,hoop,slab,rod,sector,nozzle,polar,pi,tau,sym,circle,span} from '../design/form.js'
+import {hold} from './cargo-layout.js'
 import {prototypes} from './prototypes.js'
+import {spokeA,spokeB,ringPlane,pilotDepth} from './halo-layout.js'
 import {finish,contactShadows} from './surfaces.js'
 import {exhaust} from './leviathan.js'
 import {fieldLights,winding} from './field-light.js'
@@ -85,6 +87,47 @@ function bellBands(jet){
     skin(box(jet,polar(-.367,.788,a),[.16,.214,.174],1,0,[a,0,0]),'graphite')
     skin(box(jet,polar(-.386,.89,a),[.163,.091,.115],1,0,[a,0,0]),i%2?'copper':'alloy')
   },pi/10)
+}
+// The 049 cargo stacks are stretched vertically and squeezed laterally.
+// Keep their six engine hardpoints and the axial length of the original
+// mounts, but turn the bells in a circular frame, not the cargo grid.
+function freightBell(jet,scale){
+  const radius=2.47
+  jet.scale.y=radius/scale.y
+  jet.scale.z=radius/scale.z
+  for(const mesh of jet.children)mesh.geometry.dispose()
+  jet.clear()
+  // The liner darkens into the throat. Map the hot end of the same
+  // texture to the injector instead when the engines are firing.
+  const profile=[[-1.5,1],[-1.31,.964],[-1.09,.898],[-.84,.8],
+    [-.62,.678],[-.45,.553],[-.36,.463],[-.29,.414],[-.21,.41]]
+  for(const inside of [false,true]){
+    const line=profile.map(([x,r])=>new T.Vector2(inside?r-.061:r,x))
+    const geo=new T.LatheGeometry(line,48).rotateZ(-pi/2)
+    if(inside){
+      const uv=geo.attributes.uv
+      for(let i=0;i<uv.count;i++)uv.setY(i,.99-.98*uv.getY(i))
+    }
+    const bell=new T.Mesh(geo,finish.burnt)
+    jet.add(skin(bell,inside?'freightLiner':'burnt'))
+  }
+  // Stepped heat shields and a recessed injector face. The exit centre
+  // remains at local X=-1.51, the anchor used by collectPorts.
+  skin(tube(jet,[-.164,0,0],.146,.85,1,.89,32),'graphite')
+  skin(tube(jet,[-.239,0,0],.033,.35,1,.35,32),'chamber')
+  skin(hoop(jet,[-.261,0,0],.348,.018,1,32),'copper')
+  skin(hoop(jet,[-.258,0,0],.254,.012,1,32),'burnt')
+  skin(hoop(jet,[-1.492,0,0],.972,.04,1,48),'nickel')
+  for(const [x,r] of [[-.305,.69],[-.46,.55],[-.845,.797],[-1.31,.957]]){
+    skin(hoop(jet,[x,0,0],r,.032,1,32),x>-.35?'titanium':'alloy')
+  }
+  circle(12,(a,i)=>{
+    const p=group(jet,undefined,[a,0,0])
+    skin(box(p,[-.29,.716,0],[.14,.22,.156]),i%3?'burnt':'titanium')
+    skin(tube(p,[-.363,.757,0],.046,.042,1,.042,6),'nickel')
+    skin(rod(p,[-.34,.697,0],[-.847,.809,0],.033,.026,1,6),i%3?'graphite':'copper')
+    skin(rod(p,[-.84,.814,0],[-1.31,.972,0],.024,.019,1,6),'burnt')
+  })
 }
 function palette(spec){
   const paints={...finish,...panelFinishes(spec),
@@ -665,6 +708,56 @@ function collectCoils(model){
   return paths
 }
 
+// Two pressurised galleries ride beside the original diagonal load trusses.
+// The architectural plan is in finished metres. Undo the gallery's
+// X-forward convention and scale once, then reuse the actual cabin frames.
+function haloGalleries(model,scale){
+  const hull=group(model,undefined,[0,-pi/2,0])
+  hull.scale.setScalar(1/scale)
+  const deck=group(hull,[0,0,ringPlane-pilotDepth],[-pi/2,0,0])
+  const panel=(g,p,d,finish)=>skin(box(g,p,d),finish)
+  // End of the magnetic turn and the two radial airlocks.
+  panel(deck,[.75,1.5,6],[8.21,3.95,5.48],'shield')
+  panel(deck,[.75,3.47,6],[7.64,.194,4.92],'graphite')
+  for(const p of [spokeA,spokeB]){
+    const arm=group(deck,[p.x,0,p.z],[0,p.yaw,0])
+    const l=p.span,step=l/p.bays
+    for(const side of sym){
+      // Warm sill lights and narrow frames leave the sight line clear.
+      const x=side*1.668
+      panel(arm,[x,1.58,l/2],[.114,2.193,l+.56],'glass')
+      panel(arm,[x,.164,l/2],[.251,.87,l+.58],'graphite')
+      panel(arm,[x,2.967,l/2],[.261,.846,l+.58],'alloy')
+      panel(arm,[0,side>0?3.247:-.279,l/2],[3.456,.286,l+.81],'carbon')
+      panel(arm,[x,.551,l/2],[.283,.095,l+.61],'rails')
+      for(let i=0;i<p.bays;i++){
+        const z=(i+.5)*step
+        panel(arm,[x,1.55,i*step],[.241,3.566,.247],i%4?'nickel':'titanium')
+        panel(arm,[side*1.748,.688,z],[.054,.056,step*.66],'cabin')
+        panel(arm,[0,side>0?3.446:-.476,z],[3.289,.137,step-.092],
+          i%5===0?'titanium':i%3===0?'shield':'composite')
+        if(i%3===0)panel(arm,[0,side>0?3.551:-.578,i*step],[3.718,.236,.363],'rails')
+      }
+    }
+  }
+}
+// Armoured well pans under the freight racks. The open exterior grid
+// otherwise leaves the bottom pair of container decks exposed.
+function freightPans(model){
+  for(const [a,b] of hold.pits)for(const s of sym){
+    const z=hold.pilotDepth-(a+b)/2,w=b-a+.46
+    const pan=group(model,[z,hold.wellBottom,s*(hold.aisle+hold.side)*.5])
+    skin(box(pan,[0,-.21,0],[w,.24,3.48]),'graphite')
+    for(const side of sym){
+      skin(box(pan,[0,.9,1.677*side],[w,2.04,.15]),'titanium')
+      skin(box(pan,[side*(w-.16)/2,.9,0],[.16,2.04,3.29]),'alloy')
+    }
+    for(let i=-2;i<=2;i++){
+      skin(box(pan,[i*w/5,-.392,0],[w/5-.052,.142,3.34]),i?'shield':'oxide')
+      skin(box(pan,[i*w/5,-.477,0],[w/5-.39,.048,2.51]),'carbon')
+    }
+  }
+}
 const types={tower:[tower,radiatorHull],cargo:[cargo,freightHull],halo:[torus,haloHull]}
 export function prototypeShip(id){
   const spec=prototypes[id],{dna}=decode(spec.path)
@@ -672,20 +765,39 @@ export function prototypeShip(id){
   const [base,details]=types[id]
   base(frame,dna)
   details(frame,dna)
-  model.traverse(o=>{if(o.userData.jet==='main')bellBands(o)})
+  if(id==='halo')haloGalleries(model,spec.scale)
+  if(id==='cargo')freightPans(model)
+  model.traverse(o=>{
+    if(o.userData.jet!=='main')return
+    if(id==='cargo')freightBell(o,frame.scale)
+    else bellBands(o)
+  })
   model.rotation.y=pi/2
   const ports=collectPorts(model)
   const coils=collectCoils(model)
   const paints=palette(spec)
+  if(id==='cargo')paints.freightLiner=finish.liner
   ship.name=spec.id
   ship.userData.shape=spec.path
   const race=id==='halo'?frame:null
   batch(ship,model,paints,coating(id),(geo,mat,node)=>prepare(geo,mat,node,paints[mat],dna,race))
-  const scale=Math.ceil(spec.extent/6.65)
+  // Keep the gallery's texture coordinates. Only the completed flight model
+  // grows, so the doors and people mounted to its parent stay metre-sized.
+  const size=spec.scale??1
+  const scale=Math.ceil(spec.extent/size/6.65)
   for(const node of ship.children){
     node.geometry.scale(1/scale,1/scale,1/scale)
     node.scale.setScalar(scale)
-    if(node.material.isMeshStandardMaterial)node.material=node.material.clone()
+    if(node.material.isMeshStandardMaterial){
+      node.material=node.material.clone()
+      if(node.name==='freightLiner'){
+        const liner=paints.freightLiner=node.material
+        liner.color.setHex(0x998b82)
+        liner.emissiveMap=liner.map.clone()
+        liner.emissiveMap.repeat.y=-1
+        liner.emissiveMap.offset.y=1
+      }
+    }
   }
   contactShadows(ship)
   patina(ship,ports,scale)
@@ -694,26 +806,28 @@ export function prototypeShip(id){
     id==='tower'?[[0,1.63,-33.28]]:[[7.7,10.8,-16],[-7.7,10.8,-16],[1.1,23.4,-16]]
   model.traverse(o=>{if(o.userData.beacon)marks.push(o.getWorldPosition(V()).toArray())})
   const beacons=marks.map((pos,i)=>glow(ship,...pos,2.86,[0xabf9ef,0xff6943,0xf4f7ff][i],.6))
-  const spill=new T.PointLight(0xffe8c5,0,id==='halo'?15:24)
+  ship.scale.setScalar(size)
+  const spill=new T.PointLight(0xffe8c5,0,(id==='halo'?15:24)*size)
   const source=id==='halo'?[35,0,6]:id==='tower'?[11.5,0,4]:[9,10,1]
-  const light=fieldLights(ship,spill,coils,id==='halo'?4.5:id==='tower'?5:3.2,source)
+  const light=fieldLights(ship,spill,coils,id==='halo'?4.5:id==='tower'?5:3.2,source,size)
   const mouth=ports.find(p=>p.type==='main').p
   const reverse=ports.find(p=>p.type==='retro').p
   ship.add(spill)
   const hot=new T.Color(0xffeed7),blue=new T.Color(0xbce9ff)
   const smooth=T.MathUtils.smoothstep
-  ship.animate=(time,burn,torque,cruise,preparing,progress)=>{
+  ship.animate=(time,burn,torque,cruise,preparing,progress,hold=0)=>{
     const fraction=cruise?1:preparing?progress:0
     const main=cruise?0:Math.sqrt(Math.max(0,-burn.z))
     const retro=cruise?0:Math.sqrt(Math.max(0,burn.z))
-    const field=light(time,burn,cruise,fraction)
+    const field=light(time,burn,cruise,fraction,hold)
     paints.pump.color.setHex(0x182127).lerp(blue,.86*smooth(fraction,.16,.73))
     paints.drive.color.setHex(0x253236).lerp(field.tint,field.peak)
     paints.chamber.color.setHex(0x1b1512).lerp(hot,main)
+    if(paints.freightLiner)paints.freightLiner.emissive.setRGB(4*main,1.45*main,.34*main)
     paints.brake.color.setHex(0x17181d).lerp(hot,retro)
     if(!field.peak){
       spill.position.set(0,0,retro>main?reverse.z-.46:mouth.z+.48)
-      spill.intensity=main*151+retro*78
+      spill.intensity=(main*151+retro*78)*size*size
     }
     for(const blink of beacons)blink.material.opacity=.15+.75*Math.max(0,Math.cos(time*3.84))**31
     fire(time,burn,torque,cruise)

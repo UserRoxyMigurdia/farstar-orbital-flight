@@ -1,0 +1,39 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>远星 · 双阙电梯白模选型 · B 期</title>
+<style>/*CSS*/</style></head>
+<body>
+<header>
+  <svg width="36" height="34" viewBox="0 0 46 40" fill="currentColor" aria-hidden="true"><path d="M3 33 31 2l-9 17L3 33ZM10 36l24-22-3 9L10 36Zm14 0 12-10 7 2-19 8Z"/></svg>
+  <h1>双阙<span> / </span>太空电梯</h1><b class="tag">白模选型　B 期</b>
+  <div class="filters"><button id="all">全部 15</button><button id="kept">入选 <b id="num">0</b></button></div>
+  <button class="gold" id="export">生成选单　↗</button>
+</header>
+<main>
+  <aside>
+    <div class="ita">ITA　/　双阙干线</div>
+    <nav aria-label="按设施浏览" id="routes"></nav>
+    <div class="asideText"><em>35,794 km</em><strong>双阙同步港</strong>A01-2　已建成</div>
+    <p>站点高度取自游戏。各白模独立缩放，缆带只保留接口段。</p>
+  </aside>
+  <div id="shelf"></div>
+</main>
+<dialog id="detail" aria-labelledby="title">
+  <div class="top"><button id="back">‹　返回</button><em id="serial"></em><b id="title"></b><span id="types"></span>
+    <button id="glb">GLB ↓</button><button class="gold" id="pick">＋ 入选</button></div>
+  <div id="space">
+    <img id="poster" alt="模型预览"><canvas id="model" aria-label="旋转查看模型"></canvas>
+    <div id="views" class="filters"><button data-view="hero">主视角</button><button data-view="front">正面</button><button data-view="side">侧面</button><button data-view="top">俯视</button></div>
+    <button id="prev" aria-label="上一件">‹</button><button id="next" aria-label="下一件">›</button>
+    <div id="tools"><button id="less">−</button><button id="reset">复位</button><button id="more">＋</button></div>
+    <span id="tip">拖动旋转　滚轮缩放　右键平移　← → 切换</span>
+  </div>
+  <section class="caption"><div><em id="call"></em><p id="story"></p></div><div id="spec"><small>白模外廓　宽 × 深 × 高</small><br><span id="size"></span></div></section>
+</dialog>
+<dialog id="list" aria-labelledby="heading">
+  <div class="top"><b id="heading">入选清单</b><button id="close">关闭</button></div>
+  <textarea id="manifest" readonly aria-label="入选清单"></textarea>
+  <div class="bottom"><span id="notice" role="status"></span><button id="save">下载 TXT</button><button class="gold" id="copy">复制选单</button></div>
+</dialog>
+<script>window.plates=/*PLATES*/[]</script><script>/*JS*/</script>
+</body></html>

@@ -390,10 +390,13 @@ export function navigation(f,world,actions){
     follow.disabled=!!f.landed
     text('orbiterName',gate?'星际通航署　/　月轨星门':moon?'地球天然卫星　/　Luna':site.lunar?'月球　/　超级船厂':site.kind+'　/　'+spec.shape)
     preview.firstChild.textContent=gate?'星门试飞':moon?'月面勘察':site.lunar?'登月试飞':'近距试飞'
-    cruise.firstChild.textContent=gate?'巡航至门前':moon?'降落千帆':site.lunar?'自动登月':'自动巡航'
+    const hover=!!f.variant?.hover
+    const lift=site.id==='shuangque'
+    const land=hover?'悬停千帆':'降落千帆'
+    cruise.firstChild.textContent=lift?'自动对接':gate?'巡航至门前':moon?land:site.lunar?(hover?'自动悬停':'自动登月'):'自动巡航'
     text('missionCode',distance(site.span))
-    text('missionText',gate?'外径 6.5 公里，沿月球上空 480 公里的圆轨道运行。巡航停在门前 8 公里。进入通信范围后可切换目的地，手动穿越。':moon?'跟踪月心只调整舰首朝向，推力由你控制。'+(preview.hidden?'选择降落千帆可自动进场。':'月面勘察从千帆以北的环形山上空开始。'):site.lunar?'厂区横跨约 42 公里，北侧是 Saha 通信阵列，东西两翼分布精炼与储运设施。巡航可在中央停机坪着陆。按住'+(touch?'上升':f.heavy?' Shift ':' E ')+'可再次起飞。':spec.story)
-    text('navHint',gate?(touch?'30 公里内点「连接」打开星门控制。':'30 公里内按 G 连接。切换期间暂停通行。'):moon?(touch?'点对齐可解除跟踪。':'地球附近按 4 直接跟踪月球，0 解除。'):site.lunar?'手动着陆时保持船身水平，下降不超过 4 m/s，横移不超过 3 m/s。':visible?'对齐只转船头。巡航自动推进和制动，可切换时间倍率。':'地球遮挡，请留意航迹。')
+    text('missionText',lift?'双阙同步轨道换乘港。自动对接会绕开缆带、减速并锁紧。登梯后可下行至星际通航署赤道基地，返程回到自己的飞船。':gate?'外径 6.5 公里，沿月球上空 480 公里的圆轨道运行。巡航停在门前 8 公里。进入通信范围后可切换目的地，手动穿越。':moon?'跟踪月心只调整舰首朝向，推力由你控制。'+(preview.hidden?'选择「'+land+'」可自动进场。':'月面勘察从千帆以北的环形山上空开始。'):site.lunar?'厂区横跨约 42 公里，北侧是 Saha 通信阵列，东西两翼分布精炼与储运设施。'+(hover?'巡航会在停机坪上空悬停，可经反重力门出舱。':'巡航可在中央停机坪着陆。')+'按住'+(touch?'上升':f.heavy?' Shift ':' E ')+'可再次起飞。':spec.story)
+    text('navHint',lift?(touch?'点「自动对接」，锁定后沿标线步行登梯。':'9 自动对接，锁紧后步行登梯。0 只对齐方向，无需向前顶。'):gate?(touch?'30 公里内点「连接」打开星门控制。':'30 公里内按 G 连接。切换期间暂停通行。'):moon?(touch?'点对齐可解除跟踪。':'地球附近按 4 直接跟踪月球，0 解除。'):site.lunar?'手动'+(hover?'悬停':'着陆')+'时保持船身水平，下降不超过 4 m/s，横移不超过 3 m/s。':visible?'对齐只转船头。巡航自动推进和制动，可切换时间倍率。':'地球遮挡，请留意航迹。')
     ribbon.replaceChildren(...[f.landed?'月面':f.world.name,visible?distance(p.distanceTo(f.p)):'天体遮挡',site.name].map(value=>
       Object.assign(document.createElement('span'),{textContent:value})))
     displayFacts([gate?['月轨高度',distance(site.altitude)]:moon?['直径',distance(site.span)]:site.lunar?['位置','月球近地侧']:['轨道高度',distance(site.orbit.radial.length()-worlds.earth.eq*1000)],

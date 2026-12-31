@@ -44,7 +44,7 @@ await run(async({p,key,val,click,ticks,play,shot,chart,region})=>{
   await ticks(0)
   assert.equal(await val('hullId'),'YX-15')
   assert.equal(await region(),'saturn')
-  assert.equal(await val('distance'),'62.00')
+  assert.equal(await val('distance'),prototypes.halo.ice.toFixed(1))
   await shot('halo-ice')
   await key('Escape');await click('#again');await ticks(0)
   await chart('earth')

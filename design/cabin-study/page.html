@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>远星 · 船体与舱室对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:14px/1.5 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;--mute:#9cafbb;--line:#2a3b43;--bronze:#ffc67d;--ink:#e9f1f4;--mono:Consolas,monospace}
+body{margin:0;background:#070e12;color:var(--ink)}
+button,select{color:inherit;font:inherit;background:#0e191f;border:1px solid var(--line);border-radius:3px;cursor:pointer;padding:7px 12px;white-space:nowrap}
+button:hover,button:focus-visible{background:#1a2d35;border-color:#65808b}
+h1,p{margin:0}
+h1{font-size:18px;font-weight:500;letter-spacing:.055em}
+header{height:66px;background:#0a1319;display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding:0 2.3vw}
+header svg{color:var(--bronze)}
+header small{font:13px var(--mono);color:var(--mute);padding-left:1.5vw;border-left:1px solid var(--line)}
+header button{margin-left:auto}
+#export{color:var(--bronze);border-color:#736447}
+main{display:grid;grid-template-columns:clamp(170px,14vw,238px) minmax(0,1fr);padding:20px 2.3vw;gap:1.8vw;max-width:2120px;margin:auto}
+#ships{align-self:start;display:flex;flex-direction:column;gap:6px}
+#ships label{font-size:13px;letter-spacing:.05em;height:37px;line-height:37px;color:var(--mute);display:flex;justify-content:space-between}
+#ships label b{font-weight:400;font-family:var(--mono)}
+#ships button{display:flex;align-items:center;text-align:left;gap:10px;padding:8px 11px;min-height:5vw}
+#ships img{width:46%;height:3.8vw;min-height:40px;object-fit:contain}
+#ships button span{display:flex;flex-direction:column;gap:4px}
+#ships button small{font:12px var(--mono);color:var(--mute)}
+#ships button[aria-pressed=true]{border-color:#b78750;background:#2a231a;color:var(--bronze)}
+#ships button[aria-pressed=true] small{color:var(--bronze)}
+#tools{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+.modes{display:flex;gap:2px;background:#0b151b;border:1px solid var(--line);border-radius:3px;padding:3px}
+.modes button{border:0;background:none;color:var(--mute);padding:4px 15px}
+.modes button[aria-pressed=true]{background:#253844;color:var(--ink)}
+.modes button:hover{color:var(--ink)}
+#tools label{display:flex;align-items:center;gap:.65vw;color:var(--mute);font-size:13px}
+input{accent-color:var(--bronze);width:8vw;min-width:90px}
+#tools label:first-of-type{margin-left:auto}
+canvas{display:block;width:100%;height:auto;outline:1px solid #2a3c47;touch-action:pan-y pinch-zoom}
+#sheet{min-width:0}
+#method{font-size:13px;color:var(--mute);margin-top:14px;line-height:1.75}
+#method strong{font-weight:500;color:var(--bronze)}
+@media(max-width:1100px){
+ main{grid-template-columns:minmax(0,1fr)}
+ #ships{overflow:auto;flex-direction:row;scrollbar-width:thin}
+ #ships label{display:none}
+ #ships button{min-width:125px;padding:7px}
+ #ships img{width:48px}
+}
+@media(max-width:760px){
+ header{height:55px;gap:7px;padding-inline:12px}
+ h1{font-size:15px}
+ header small,header svg{display:none}
+ main{padding:11px;gap:10px}
+ #tools{flex-wrap:wrap;gap:8px}
+ #tools label:first-of-type{margin-left:0}
+ #tools label{gap:9px}
+ #tools input{width:24vw}
+ #tools label{gap:5px;font-size:12px}
+ #tools select{padding:5px 7px}
+ .modes{flex-basis:100%}
+ .modes button{padding:4px;flex:1}
+ #method{font-size:12px}
+ #export{padding:5px 10px}
+}
+</style>
+</head>
+<body>
+<header>
+  <svg width="36" height="32" viewBox="0 0 46 40" fill="currentColor" aria-hidden="true"><path d="M3 33 31 2l-9 17L3 33ZM10 36l24-22-3 9L10 36Zm14 0 12-10 7 2-19 8Z"/></svg>
+  <h1>远星　/　船体与舱室对照</h1><small>ITA　·　飞行构型　/　舱室剖面</small>
+  <button id="export">保存图纸　↓</button>
+</header>
+<main>
+  <nav id="ships" aria-label="选择飞船"><label>在役舰型　<b>09</b></label></nav>
+  <div id="sheet">
+    <div id="tools">
+      <div class="modes" id="modes"><button data-mode="both">舱室叠合</button><button data-mode="bare">船体原貌</button><button data-mode="room">只看舱室</button></div>
+      <label>船体不透明度<input id="opacity" aria-label="船体不透明度" type="range" min="5" max="100" step="1" value="86"></label>
+      <label>主图方向<select id="orientation"><option value="0">左舷</option><option value="1">俯视</option></select></label>
+    </div>
+    <canvas id="art" width="2400" height="1650" aria-label="同尺度船体与舱室叠合图，含纵剖与回环舰艏正视图"></canvas>
+    <p id="method"><strong>读图</strong>　图中船体和舱室取自游戏内飞行模型，按驾驶员眼点对齐。各图单独缩放，图内比例一致。回环的正视图沿舰艏向后看，在环舱甲板上方 1.4 米处剖开。珊瑚红表示剖面超出了该方向的船体轮廓，轮廓内仍可能与设备相交。尺寸按可见实体外廓计算，包含天线和翼面，不含对接后的外部通道。</p>
+  </div>
+</main>
+<script>const plates=/*DATA*/null</script>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

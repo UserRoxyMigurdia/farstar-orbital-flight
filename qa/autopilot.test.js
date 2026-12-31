@@ -21,9 +21,9 @@ function fly(f,mark,seconds=800){
     assert.ok(!f.air,mark)
   }
   assert.equal(f.autopilot,null,mark)
-  assert.equal(f.result,'',mark)
-  if(mark==='port')assert.ok(f.matching) // the existing dock controller now holds zero drift
-  else assert.equal(f.power,0)
+  assert.equal(f.result,mark==='port'?'docked':'',mark)
+  if(mark==='port')assert.ok(phases.has('对接锁紧'))
+  assert.equal(f.power,0)
   assert.ok(f.fuel>0&&f.fuel<f.tank)
   return phases
 }
@@ -49,6 +49,9 @@ test('each selected structure is approached from the original launch, without te
     if(id==='qianfan'){
       assert.equal(f.landed.pad,true)
       assert.ok(phases.has('垂直着陆'))
+    }else if(id==='shuangque'){
+      assert.equal(f.moored?.id,id)
+      assert.ok(phases.has('对齐接驳轴')&&phases.has('对接锁紧'))
     }else assert.ok(f.distance>span&&f.distance<span*1.2)
     assert.ok(f.relative.length()<.11)
     assert.ok(phases.has('制动'))
@@ -182,9 +185,6 @@ test('a multi-leg tour waits for pressure recovery and routes around Earth befor
   assert.ok(f.p.z>=f.dockMin&&f.p.z<=f.dockMax)
   assert.equal(instrument(f).issue,'')
   assert.ok(f.speed<.005)
-  assert.equal(f.result,'')
-  const keys=new Set(['Enter'])
-  for(let i=0;i<260;i++)f.advance(keys)
   assert.equal(f.result,'docked')
 })
 

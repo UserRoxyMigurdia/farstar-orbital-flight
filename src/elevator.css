@@ -1,0 +1,42 @@
+#elevatorLink{position:absolute;left:50%;transform:translateX(-50%);bottom:19%;display:flex;align-items:center;gap:7px;padding:6px;background:#080f14e8;white-space:nowrap}
+#elevatorLink small{padding:0 12px;color:#b6e7df;letter-spacing:.07em}
+#elevatorLink button,#transit button{padding:8px 15px;background:#081014d9;color:#e7ebec;border:1px solid #90a3ae62;font-size:14px;white-space:nowrap}
+#transit :is(#liftUse,#liftResume){border-color:#ffc173b5;color:#ffda9e;background:#1d1b16e8}
+:is(#elevatorLink,#transit) button:hover{filter:brightness(1.45)}
+:is(#elevatorLink,#transit) kbd{margin-right:10px}
+body:has(#transit:not([hidden])) :is(#hud,#shade,#touch,#guidance,#tracking,#trackPanel){visibility:hidden}
+#transit{position:absolute;inset:0;z-index:7;touch-action:none;background:linear-gradient(#040a0e88,transparent 16%,transparent 82%,#0306089c);color:#ebeff2}
+#transit header{position:absolute;inset:0 0 auto;display:flex;gap:9px;align-items:center;padding:19px 2vw;text-shadow:0 1px 4px #000}
+#transit header div:first-child{display:flex;align-items:center;gap:18px}
+#liftStation{font:500 16px var(--mono);letter-spacing:.1em}
+#liftDetail{font-size:13px;color:#f2ce95;letter-spacing:.07em}
+#liftHeight{margin-left:auto;font:16px var(--mono);padding-right:12px;white-space:nowrap}
+#liftGuide{position:absolute;bottom:8%;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+#liftGuide span:not(:empty){padding:9px 16px;border-left:2px solid #aabac1;background:#071015ce}
+#liftGuide b{font-weight:500}
+#liftMeter{position:absolute;left:3%;top:20%;height:55%;width:2px;background:#0c151bb8;box-shadow:0 0 2px #fff6}
+#liftMeter i{position:absolute;width:16px;height:3px;background:#ffdc99;box-shadow:0 0 5px #21170a;left:-7px}
+#transit footer{font:12px var(--mono);color:#d3dbe0;position:absolute;bottom:3%;width:100%;text-align:center;text-shadow:0 1px 4px #000}
+#liftRun,#liftPad{display:none}
+#liftHold{position:absolute;inset:0;display:grid;place-items:center;background:#02070b99}
+#transit.clean{background:none}
+#transit.clean>:not(#liftHold){visibility:hidden}
+#transit #liftExterior[aria-pressed=true]{color:#ffd796;border-color:currentColor}
+@media(pointer:coarse),(max-width:860px){
+  #elevatorLink{bottom:auto;top:22%;flex-wrap:wrap;justify-content:center;width:235px}
+  #elevatorLink small{text-align:center;flex-basis:100%}
+  :is(#elevatorLink,#transit) kbd,#transit footer{display:none}
+  #transit header{padding:13px;flex-wrap:wrap;gap:6px}
+  #transit header div:first-child{display:flex;justify-content:space-between;width:100%;gap:0}
+  #transit button{font-size:12px;padding:9px}
+  #transit header button{padding-inline:6px}
+  #liftHeight{font-size:12px;margin:0 auto 0 0;padding-right:0}
+  #liftDetail{font-size:11px}
+  #liftStation{font-size:13px}
+  #liftGuide{bottom:24%;font-size:12px;flex-wrap:wrap;width:95%}
+  #liftGuide span:not(:empty){padding:8px}
+  #liftRun{display:block;position:absolute;bottom:9%;right:6%}
+  #liftRun[aria-pressed=true]{color:#f6cc88;border-color:currentColor}
+  #liftPad{display:grid;place-items:center;position:absolute;left:5%;bottom:5%;width:105px;height:105px;border:1px solid #d4dce4a6;border-radius:50%;background:#050b1266}
+  #liftPad i{width:32px;height:32px;border-radius:50%;background:#f0f6f951;border:1px solid #ebf8febb}
+}

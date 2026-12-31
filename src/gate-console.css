@@ -1,13 +1,18 @@
 /* ITA short-range radio and route selector */
-#gateNotice,#gateConsole{--amber:#ecb56b;--steel:#a6b8bf;--line:#8195a043;--face:#0d1519;--ok:#a5d8c7}
-#hud #gateNotice{position:absolute;z-index:2;left:50%;bottom:calc(var(--baseline) + max(100px,12vh));
+#localGateNotice,#gateNotice,#gateConsole{--amber:#ecb56b;--steel:#a6b8bf;--line:#8195a043;--face:#0d1519;--ok:#a5d8c7}
+#hud :is(#gateNotice,#localGateNotice){position:absolute;z-index:2;left:50%;bottom:calc(var(--baseline) + max(100px,12vh));
   transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:10px 14px;white-space:nowrap;
   background:#081014ed;text-align:left;border:1px solid #96a5ad70;border-left:3px solid var(--amber);
   font:14px var(--mono);text-shadow:none;color:#eeeae1;letter-spacing:.035em}
-#hud #gateNotice:hover:not(:disabled){border-color:var(--amber);background:#101a20}
+#hud :is(#gateNotice,#localGateNotice):hover:not(:disabled){border-color:var(--amber);background:#101a20}
 #gateNotice:disabled{cursor:default;pointer-events:none}
-#gateNotice b{display:block;font-weight:500;margin-top:4px}
-#gateNotice small{font-size:11px;color:var(--steel);letter-spacing:.09em}
+:is(#gateNotice,#localGateNotice) b{display:block;font-weight:500;margin-top:4px}
+:is(#gateNotice,#localGateNotice) small{font-size:11px;color:var(--steel);letter-spacing:.09em}
+#hud #localGateNotice{padding:7px 11px;gap:12px;font-size:13px;left:auto;right:var(--edge);transform:none}
+#localGateNotice>span:last-child{color:var(--amber);border-left:1px solid var(--line);padding:4px 0 4px 11px}
+#localGateNotice kbd{border:1px solid;border-radius:1px;padding:1px 4px;margin-right:7px}
+#hud:is(.counting,.detailed,:has(#targetMenu:not([hidden]))) #localGateNotice,
+body:has(#transit:not([hidden])) #localGateNotice{display:none}
 #gateBeacon{height:17px;display:flex;gap:2px;align-items:flex-end}
 #gateBeacon i{width:3px;background:var(--ok);height:100%}
 #gateBeacon i:first-child{height:26%}
@@ -60,11 +65,19 @@ body:has(#gateConsole:not([hidden])) #hud{visibility:hidden}
 #gateApply:disabled{background:#263035;color:#9ca9ad;cursor:default}
 #gateApply kbd{font-size:11px}
 @media(pointer:coarse),(max-width:650px){
+  #hud #localGateNotice{top:max(15vh,86px);bottom:auto;left:50%;right:auto;transform:translateX(-50%);font-size:12px}
+  #hud.automatic #localGateNotice{top:max(18vh,92px)}
+  #hud:has(#localGateNotice:not([hidden])) #event{top:33%}
+  #hud:has(#trackPanel:not([hidden])) #localGateNotice{display:none}
+  #localGateNotice kbd{display:none}
+  #hud:has(#pressure:not([hidden]):not(.idle)) #localGateNotice{display:none}
   #gateConnect kbd,#gateConsole kbd{display:none}
   #hud #gateNotice{bottom:auto;top:25%;font-size:13px;padding:8px 12px}
   #hud:has(#pressure:not([hidden])) #gateNotice{top:36%}
 }
 @media(max-width:650px) and (min-height:561px){
+  #hud:not(.automatic):has(#quickJob:not([hidden])) #localGateNotice{top:calc(var(--top) + 157px)}
+  #hud:has(#localGateNotice:not([hidden])) #event{top:max(33vh,231px)}
   #hud #gateNotice{top:max(13vh,96px)}
   #hud:has(#cruiseStrip:not([hidden])) #gateNotice{top:max(19vh,146px)}
   #hud:has(#gateNotice:not([hidden])) #event{top:69%}

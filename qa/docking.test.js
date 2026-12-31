@@ -4,6 +4,8 @@ import {Flight,stepSize} from '../src/flight.js'
 import {fleet} from '../src/harbor.js'
 import {instrument} from '../src/instruments.js'
 import {engine} from '../src/thrusters.js'
+import {elevatorTarget,supportElevator} from '../src/docking.js'
+import {pilot,restoreFlight,snapshot} from '../src/sim-core.js'
 
 const none=new Set()
 function station(hull='heavy'){
@@ -124,4 +126,89 @@ test('too little fuel or too short a stopping distance cannot be rescued by matc
   run(g,120)
   assert.equal(g.result,'impact')
   assert.ok(g.impact.velocity.length()>85)
+})
+
+test('all nine ships complete both automatic locks without manual thrust or a lock key',()=>{
+  for(const hull of Object.keys(fleet)){
+    const stationShip=station(hull)
+    assert.ok(stationShip.toggleAutopilot())
+    run(stationShip,120*100)
+    assert.equal(stationShip.result,'docked',hull)
+    assert.ok(stationShip.speed<.005)
+    const f=new Flight(undefined,hull)
+    assert.ok(f.startFacility('shuangque'))
+    assert.ok(f.toggleAutopilot())
+    let locked=0
+    for(let i=0;i<120*210&&f.autopilot;i++){
+      f.advance(none)
+      if(f.autopilot?.latch>0)locked++
+    }
+    assert.equal(f.moored?.id,'shuangque',hull)
+    assert.ok(locked>=239)
+    assert.ok(!f.cruise&&!f.helm.recovery&&!f.autopilot&&!f.result)
+    assert.ok(f.p.distanceTo(elevatorTarget(f,f.moored.side).p)<1e-6)
+    assert.ok(f.power===0&&f.relative.length()===0&&f.fuel<f.tank)
+  }
+})
+
+test('docked ship stays attached across a worker snapshot and time-compressed round trip',()=>{
+  const f=new Flight(undefined,'tower')
+  f.moored={id:'shuangque',side:-1};f.started=true
+  supportElevator(f)
+  const next=restoreFlight(new Flight(),structuredClone(snapshot(f)))
+  next.orbitTime=next.time=259200
+  supportElevator(next)
+  assert.ok(next.p.distanceTo(f.p)>1e6)
+  run(next,600,'KeyW')
+  const expected=elevatorTarget(next,-1)
+  assert.ok(next.p.distanceTo(expected.p)<1e-6&&next.q.angleTo(expected.q)<1e-6)
+  assert.equal(next.fuel,next.tank)
+  assert.ok(!next.toggleDrive()&&!next.toggleAlign())
+  assert.ok(pilot(next,'depart',[]))
+  assert.ok(!pilot(next,'depart',[]))
+  assert.equal(next.moored,null)
+  assert.ok(Math.abs(next.v.distanceTo(expected.v)-2)<1e-6)
+  run(next,240)
+  assert.ok(next.p.distanceTo(elevatorTarget(next,-1).p)>3.9)
+  assert.equal(next.result,'')
+})
+
+test('cruise releases the clamp, clears the cables and returns to the home port from either side',()=>{
+  for(const [side,t,manual] of [[1,43200,false],[-1,259200,false],[1,110000,true]]){
+    const f=new Flight(undefined,'tower')
+    f.moored={id:'shuangque',side}
+    f.orbitTime=t
+    f.started=true
+    supportElevator(f)
+    if(manual){
+      assert.ok(pilot(f,'depart',[]))
+      run(f,120)
+    }
+    f.designate('port')
+    assert.ok(f.toggleAutopilot())
+    run(f,120*60)
+    assert.equal(!!f.moored,!manual)
+    assert.ok(f.helm.preparing)
+    run(f,120*900)
+    assert.equal(f.moored,null)
+    assert.equal(f.result,'docked',side)
+  }
+})
+
+test('manual takeover cancels an automatic lock before either port captures the ship',()=>{
+  for(const elevator of [true,false]){
+    const f=station()
+    if(elevator){
+      f.reset()
+      f.startFacility('shuangque')
+    }
+    assert.ok(f.toggleAutopilot())
+    for(let i=0;i<220*120&&f.autopilot?.phase!=='对接锁紧';i++)f.advance(none)
+    assert.equal(f.autopilot?.phase,'对接锁紧')
+    run(f,60)
+    run(f,10,'KeyS')
+    run(f,300)
+    assert.ok(!f.autopilot&&!f.moored&&!f.result)
+    assert.equal(f.link,0)
+  }
 })

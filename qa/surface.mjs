@@ -58,7 +58,21 @@ const {outputFiles}=await build({
         renderer.render(scene,camera)
         ctx.drawImage(renderer.domElement,0,0)
         const pix=ctx.getImageData(0,0,W,H).data
-        const field=scene.children.find(m=>m.material.uniforms?.groundLOD).material.uniforms.groundLOD.value
+        const uniforms=scene.children.find(m=>m.material.uniforms?.groundLOD).material.uniforms
+        const field=uniforms.groundLOD.value
+        if(mode==='limb'){
+          // Freeze the observer, chart, Sun, rotation and terrain. Only
+          // the weather clock changes. Compare rays through the near surface.
+          uniforms.clock.value+=900
+          renderer.render(scene,camera)
+          ctx.drawImage(renderer.domElement,0,0)
+          const later=ctx.getImageData(0,0,W,H).data
+          let delta=0
+          for(let i=W*H*3;i<pix.length;i+=4)delta+=Math.abs(later[i+1]-pix[i+1])
+          delta/=W*H/4
+          if(id==='mercury'?delta>0:delta<.1)throw Error('Unexpected weather motion '+id+' '+delta)
+          uniforms.clock.value-=900
+        }
         if(mode==='meridian'){
           // The actual longitude seam runs vertically between the centre pixels.
           let jump=0,typical=0
@@ -110,7 +124,7 @@ try{
     ['earth',145,'coast',[-120,36]],['earth',360,'glint',[-148,14]],
     ['earth',410,'stratus',[-128,44]],['earth',3200,'day',[-120,29]],
     ['mars',35,'down'],['earth',370,'seam'],['jupiter',420,'pole'],['venus',132,'entry'],
-    ['mars',67,'entry',2.9],['saturn',549,'entry'],['neptune',305,'entry'],
+    ['earth',31,'entry'],['mars',67,'entry',2.9],['saturn',549,'entry'],['neptune',305,'entry'],
     ['mercury',7,'near',2.2],['jupiter',13000,'far',1.6],['earth',370,'meridian'],['uranus',8520,'orbit'],['neptune',7790,'orbit']]
   for(const args of cases){
     const name=args[0]+(args[2]?'-'+args[2]:'')

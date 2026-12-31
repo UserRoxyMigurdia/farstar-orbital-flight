@@ -5,6 +5,7 @@ export function advice(f,a){
   const b=a.brake,e=a.events
   const cue=(key,title,detail,risk=false,level=null)=>({key,title,detail,risk,level})
   if(f.air||a.inside)return cue('','正在穿过大气','热量和气阻会改变航迹',true)
+  if(f.landed&&f.variant?.hover&&!f.autopilot)return cue('B','悬浮停泊','反重力门出舱，按住 Shift 起飞')
   if(f.landed&&!f.autopilot)return cue(f.heavy?'Shift':'E',f.landed.pad?'千帆停机坪':'月面停泊','按住上升离开月面')
   if(e.moon&&!(f.mark==='qianfan'&&f.autopilot))return cue('','即将撞上卫星','向侧面转移，避开橙色交点',true)
   if(f.autopilot){
@@ -15,7 +16,7 @@ export function advice(f,a){
   if(f.helm.preparing)return f.fastPrep?cue('8','正在快进','再次按下恢复实时'):
     canFastPrep(f)?cue('8','抗压准备中','可以快进到倒计时'):cue('','等待解锁','松开推力键，保持航向')
   if(f.helm.interlock)return cue('','松开操纵键','主驱已闭锁',true)
-  if(f.mark==='moon')return f.aligning?cue('0','Luna · 跟踪月心','推力手动，解除跟踪可自主转向'):cue('0','对齐月心','9 自动巡航至千帆船厂着陆')
+  if(f.mark==='moon')return f.aligning?cue('0','Luna · 跟踪月心','推力手动，解除跟踪可自主转向'):cue('0','对齐月心',f.variant?.hover?'9 自动巡航至千帆上空悬停':'9 自动巡航至千帆船厂着陆')
   const site=facility(f.mark)
   if(site){
     if(e.entry||e.surface||!facilityVisible(f,site.id))return cue('','航线被遮挡','先绕开行星，再接近'+site.name,true)

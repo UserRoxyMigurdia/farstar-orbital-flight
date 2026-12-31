@@ -1,4 +1,5 @@
 import {Vector3,Quaternion} from 'three'
+import {departElevator} from './docking.js'
 import {facilityHazard} from './earthworks.js'
 import {manualInput} from './autopilot.js'
 import {Flight,stepSize} from './flight.js'
@@ -117,6 +118,7 @@ export function pilot(f,op,args,held){
     case 'align': return f.toggleAlign()
     case 'target': return f.designate(...args)
     case 'drive': return f.toggleDrive()
+    case 'depart': return departElevator(f)
     case 'leave': return f.leaveSeat()
     case 'seat': return f.takeSeat()
     case 'notify': return f.notify(...args)

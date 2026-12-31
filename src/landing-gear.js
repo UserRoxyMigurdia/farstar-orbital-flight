@@ -6,19 +6,18 @@ const vertical=V(0,1,0),fore=V(0,0,1)
 // Main trunnion width, fore/aft stations and outboard shoe width.
 // The footprint is shared with the suit's obstacle checks.
 export const legs={
-  heavy:[4,13,11],tower:[4,13,23],cargo:[5,13,12],halo:[5,10,20],
+  heavy:[4,13,11],cargo:[5,13,12],
   keel:[2.6,4.8,7.3],falcon:[2,3,4.6],transport:[2,3,5.4],
   torch:[4.5,24,16],sail:[2.3,8,7]
 }
 
 // Forward and aft hardpoints (half beam, depth below the centreline).
-// A long radiator or ring needs more folds to stow along the keel.
 const mounts={
-  heavy:[[4.25,4.1],[5,6.35],2],tower:[[5.3,6.5],[5.3,8.2],6],
-  cargo:[[5.25,9.95],[5.25,9.95],2],halo:[[3.8,2.1],[3.8,2.1],4],
-  keel:[[1.6,1.12],[1.65,1.1],2],falcon:[[1.8,.39],[2,.88],2],
-  transport:[[1.85,1.87],[1.85,1.87],2],torch:[[2.3,1.5],[4.4,3.3],2],
-  sail:[[2,2],[1.35,1.35],2]
+  heavy:[[4.25,4.1],[5,6.35]],
+  cargo:[[5.25,9.95],[5.25,9.95]],
+  keel:[[1.6,1.12],[1.65,1.1]],falcon:[[1.8,.39],[2,.88]],
+  transport:[[1.85,1.87],[1.85,1.87]],torch:[[2.3,1.5],[4.4,3.3]],
+  sail:[[2,2],[1.35,1.35]]
 }
 const steel=0x696d70,alloy=0xbab9ae,dark=0x323941,joint=0x484c50
 const rubber=0x202328,chrome=0xdddcd6,brass=0xac7038
@@ -28,29 +27,21 @@ const rubber=0x202328,chrome=0xdddcd6,brass=0xac7038
 // The locked position has a small knee angle so it can be unlocked under load.
 function linkage(f,sx,sz){
   const h=skidHeight(f),[,z,span]=legs[f.hull]
-  const mount=mounts[f.hull],count=mount[2]
-  const [x,depth]=mount[sz<0?0:1]
+  const [x,depth]=mounts[f.hull][sz<0?0:1]
   const r=T.MathUtils.clamp(.029*h,.12,.68)
   const base=V(sx*x,-depth,sz*z)
   const line=V(sx*span,-h+2*r,sz*z*1.3).sub(base)
-  const locked=count>2?.224:.285,length=line.length()/count/Math.cos(locked)
+  const locked=.285,length=line.length()/2/Math.cos(locked)
   const stowed=Math.acos(Math.min(.55,1.92*r/length))
   line.normalize()
   const fold=V(0,0,-sz).projectOnPlane(line).normalize()
   const axis=V().crossVectors(line,fold).normalize()
-  const points=Array.from({length:count+1},()=>V())
-  const braces=count>2?points.map((p,i)=>i%2?V():p):null
-  points[0].copy(base)
-  return {r,axis,points,braces,pose(amount){
+  const knee=V(),heel=V()
+  return {r,axis,points:[base,knee,heel],pose(amount){
     const angle=T.MathUtils.lerp(stowed,locked,amount)
-    const advance=length*Math.cos(angle),offset=length*Math.sin(angle)
-    for(let i=1;i<=count;i++){
-      points[i].copy(base).addScaledVector(line,i*advance)
-      if(i%2){
-        if(braces)braces[i].copy(points[i]).addScaledVector(fold,-offset)
-        points[i].addScaledVector(fold,offset)
-      }
-    }
+    const advance=length*Math.cos(angle)
+    knee.copy(base).addScaledVector(line,advance).addScaledVector(fold,length*Math.sin(angle))
+    heel.copy(base).addScaledVector(line,2*advance)
   }}
 }
 
@@ -68,8 +59,8 @@ export function landingGear(parent){
     parent.add(mesh)
     return mesh
   }
-  const rods=batch(new T.CylinderGeometry(1,1,1,12),160,'Landing gear / pivots')
-  const boxes=batch(new T.BoxGeometry(),336,'Landing gear / spars')
+  const rods=batch(new T.CylinderGeometry(1,1,1,12),120,'Landing gear / pivots')
+  const boxes=batch(new T.BoxGeometry(),68,'Landing gear / spars')
   let hull,arms,amount,previous,repaint
   function part(mesh,tone){
     matrix.compose(middle,turn,scale)
@@ -101,12 +92,12 @@ export function landingGear(parent){
   }
   const a=V(),b=V(),c=V(),d=V()
   function leg(arm){
-    const {r,points,axis,braces}=arm,base=points[0],heel=points.at(-1)
+    const {r,points,axis}=arm,base=points[0],heel=points.at(-1)
     // Boxed cross-member, split lugs and pivot caps.
     a.set(base.x*.22,base.y*.43,base.z)
     spar(a,base,fore,r*3.4,r*2.7,dark)
     for(const [i,p] of points.entries()){
-      const width=i===0?4.2:i===1&&!braces?5:3
+      const width=i===0?4.2:i===1?5:3
       pin(p,axis,1.24*r,width*r,joint)
       pin(p,axis,.81*r,(width+.3)*r,alloy)
       pin(p,axis,.46*r,(width+.5)*r,dark)
@@ -123,49 +114,27 @@ export function landingGear(parent){
         d.lerpVectors(a,b,.29)
         spar(c,d,axis,.66*r,1.51*r,brass)
       }
-      if(braces){
-        // Cross the inner member through the same pins, on the inside
-        // of the clevis. Both paths have exactly the same reach.
-        spar(braces[i-1],braces[i],axis,1.14*r,1.23*r,steel)
-        a.lerpVectors(braces[i-1],braces[i],.32)
-        b.lerpVectors(braces[i-1],braces[i],.76)
-        spar(a,b,axis,1.23*r,1.4*r,alloy)
-        if(i%2){
-          pin(braces[i],axis,1.06*r,1.97*r,joint)
-          pin(braces[i],axis,.63*r,2.26*r,alloy)
-        }
-        // Diagonal webs keep the long booms stiff without a solid skin.
-        for(let j=0;j<4;j++){
-          const side=j%2?1:-1
-          a.lerpVectors(start,end,.25+j/8).addScaledVector(axis,side*r)
-          b.lerpVectors(start,end,.25+(j+1)/8).addScaledVector(axis,-side*r)
-          spar(a,b,axis,r*.38,r*.48,steel)
-        }
-      }else{
-        a.lerpVectors(start,end,.55)
-        b.lerpVectors(start,end,.63)
-        rod(start,a,.68*r,dark)
-        rod(a,b,.73*r,steel)
-        rod(b,end,.42*r,chrome)
-      }
+      a.lerpVectors(start,end,.55)
+      b.lerpVectors(start,end,.63)
+      rod(start,a,.68*r,dark)
+      rod(a,b,.73*r,steel)
+      rod(b,end,.42*r,chrome)
     }
-    if(!braces){
-      // Offset the knee rams to either side of the clevis. The piston
-      // slides inside its sleeve; neither half ever changes length.
-      const knee=points[1],stroke=.524*base.distanceTo(knee)
-      for(const side of [-1,1]){
-        a.lerpVectors(base,knee,.22).addScaledVector(axis,side*1.89*r)
-        b.lerpVectors(knee,heel,.21).addScaledVector(axis,side*1.89*r)
-        c.subVectors(b,a).setLength(stroke).add(a)
-        d.subVectors(a,b).setLength(stroke).add(b)
-        rod(a,c,.44*r,joint)
-        rod(d,b,.25*r,chrome)
-        d.lerpVectors(a,c,.83)
-        rod(d,c,.49*r,brass)
-        for(const p of [a,b]){
-          d.copy(p).addScaledVector(axis,-side*.63*r)
-          pin(d,axis,.55*r,1.96*r,steel)
-        }
+    // Offset the knee rams to either side of the clevis. The piston
+    // slides inside its sleeve; neither half ever changes length.
+    const knee=points[1],stroke=.524*base.distanceTo(knee)
+    for(const side of [-1,1]){
+      a.lerpVectors(base,knee,.22).addScaledVector(axis,side*1.89*r)
+      b.lerpVectors(knee,heel,.21).addScaledVector(axis,side*1.89*r)
+      c.subVectors(b,a).setLength(stroke).add(a)
+      d.subVectors(a,b).setLength(stroke).add(b)
+      rod(a,c,.44*r,joint)
+      rod(d,b,.25*r,chrome)
+      d.lerpVectors(a,c,.83)
+      rod(d,c,.49*r,brass)
+      for(const p of [a,b]){
+        d.copy(p).addScaledVector(axis,-side*.63*r)
+        pin(d,axis,.55*r,1.96*r,steel)
       }
     }
     // Swivel post and a ribbed, flanged shoe. The sole meets the same
@@ -189,7 +158,7 @@ export function landingGear(parent){
   return (f,moon)=>{
     const active=!!mounts[f.hull]&&!f.impact
     boxes.visible=rods.visible=active
-    if(!active)return
+    if(!active){hull=null;return}
     repaint=hull!==f.hull
     if(repaint){
       hull=f.hull

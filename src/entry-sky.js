@@ -46,9 +46,12 @@ export function entrySky(u){
     // A rotating Cartesian field keeps the cloud volume continuous through
     // the poles and across the longitude seam. Relative units keep the fine
     // 3D samples sufficiently precise even at Jupiter's radius.
-    view.setFromMatrix4(m.makeRotationAxis(w.axis,w.rate*f.orbitTime)).premultiply(w.frame)
-    m.makeRotationY(-f.orbitTime*2*Math.PI/(86400*w.day))
-    view.premultiply(turn.setFromMatrix4(m))
+    if(w.id==='earth')view.copy(u.earthRotation.value)
+    else{
+      view.setFromMatrix4(m.makeRotationAxis(w.axis,w.rate*f.orbitTime)).premultiply(w.frame)
+      m.makeRotationY(-2*Math.PI*(w.longitude+f.orbitTime/(86400*w.day)))
+      view.premultiply(turn.setFromMatrix4(m))
+    }
     skyOrigin.copy(r).applyMatrix3(view).multiplyScalar(.001/(top-base))
     paint.setHex(a.profile.sky)
     skyLight.copy(sunDirection(w.id,f.orbitTime))
@@ -74,8 +77,22 @@ vec3 inCloud(vec3 background,vec3 ray,float mu,float id){
   float limit=mix(1.23,.66,depth);
   if(mu<-.01)limit=min(limit,-layer.x/(mu*sightBand.y));
   float curve=.5*(1.-mu*mu)*sightBand.y/layer.y;
-  vec3 dir=skyFrame*ray;
-  vec3 sun=skyFrame*skyLight;
+  // The volume follows the same weather as the orbital cloud tops.
+  // Sample in the advected frame so a camera roll cannot change the wind.
+  vec3 vertical=skyFrame*skyUp;
+  float phase=windPhase(id,vertical.y,layer.y,.5);
+  vec3 origin=turnGround(skyOrigin,phase);
+  vec3 dir=turnGround(skyFrame*ray,phase);
+  vec3 sun=turnGround(skyFrame*skyLight,phase);
+  vertical=turnGround(vertical,phase);
+  vec3 wind=vec3(-vertical.z,0.,vertical.x);
+  float shear=sin(clock*.00092)*.73;
+  float weather=1.;
+  if(id==3.){
+    vec2 uv=spherical(vertical);
+    float cover=textureLod(cloudMap,uv,1.).r;
+    weather=.38+.9*smoothstep(.07,.71,cover);
+  }
   float forward=pow(max(0.,dot(ray,skyLight)),5.);
   // The low contrast ice giants have different weather from the turbulent
   // Jovian belts. Dust on Mars is stretched along the surface.
@@ -98,8 +115,8 @@ vec3 inCloud(vec3 background,vec3 ray,float mu,float id){
     if(altitude>1.04)continue;
     // Anisotropy in the vertical coordinate makes filaments lie along
     // equipotential surfaces. Wind direction does not follow the camera.
-    vec3 p=(skyOrigin+s*dir)*axis;
-    p+=skyFrame*skyUp*(altitude*(id==4.?48.:11.));
+    vec3 p=(origin+s*dir)*axis;
+    p+=vertical*(altitude*(id==4.?48.:11.))+wind*(altitude*shear);
     float drift=dust(p.yxz*.41);
     p+=vec3(2.4,1.2,-1.7)*drift;
     float base=dust(p);
@@ -109,7 +126,7 @@ vec3 inCloud(vec3 background,vec3 ray,float mu,float id){
     float veil=1.-smoothstep(.025,.24,abs(altitude-.67));
     float layerMass=1.-smoothstep(-.026,.76,altitude+.24*(.5-curls));
     float cloud=smoothstep(.448,.643,field);
-    float density=layerMass*(.035+1.98*cloud)+veil*(.074+.43*cloud);
+    float density=(layerMass*(.035+1.98*cloud)+veil*(.074+.43*cloud))*weather;
     if(density<.001)continue;
     // A second density tap toward the star resolves sunlit edges and
     // leaves deeper, shadowed pockets cooler than the upper cloud faces.
@@ -143,6 +160,7 @@ vec3 entering(vec3 rgb,vec3 d,float id){
       float horizon=el-mu;
       float distance=(r+h)*(-mu-sqrt(max(0.,mu*mu-horizon*horizon)));
       vec3 dustPoint=skyOrigin+(skyFrame*d)*(distance/sightBand.y);
+      dustPoint=turnGround(dustPoint,windPhase(id,normalize(dustPoint).y,r,0.));
       path*=.41+1.21*billow(dustPoint*vec3(.64,2.7,.64));
     }
     result=mix(rgb,tint,1.-exp(-path));

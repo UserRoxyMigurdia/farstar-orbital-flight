@@ -99,7 +99,7 @@ export async function preparePlanets(u,loader,renderer,limit,maps){
     else if(near?.blend&&isOuterPort(live))updateOrbit(u.livePlanet.value,worlds[live],near.eye,f.orbitTime)
     if(isOuterPort(next)){
       const dest=worlds[next]
-      const entry=f.arrival?local:lunarAddress?seleneExit(dest):f.lowLink?harbor(f.orbitTime).exit:dest.exit
+      const entry=f.arrival?local:lunarAddress?seleneExit(dest,f.clearance):f.lowLink?harbor(f.orbitTime).exit:dest.exit
       updateOrbit(u.linkPlanet.value,dest,entry,f.orbitTime)
     }
     if(f.preview)return // Keep the live flight’s loaded maps during an orbit preview.
@@ -240,11 +240,7 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,vec3 rd,float sun,float mu,floa
   float phase=w.phase;
   bool gas=id>4.5;
   bool cloud=gas||id==2.;
-  if(id==2.)phase-=fract(clock/345600.);
-  if(gas){
-    float jets=sin(lat*65.+.17*sin(lat*139.))*.7+.3*sin(lat*134.);
-    phase+=.00081*jets*sin(.009*clock);
-  }
+  if(cloud)phase+=windPhase(id,radial.y,1./w.figure.w,.5);
   uv.x+=phase;
   vec3 raw=sampleWorld(remote,uv);
   float value=dot(raw,vec3(.28,.57,.15));
@@ -261,13 +257,29 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,vec3 rd,float sun,float mu,floa
     if(id==1.)color=pow(raw,vec3(1.38))*vec3(1.18,1.115,1.055);
     else{
       color=mix(vec3(value),raw,.72)*vec3(1.11,1.04,1.09);
-      float veil=smoothstep(.46,.89,billow(n*vec3(19.,48.,19.)+vec3(.00034*clock,0.,0.)));
-      color=mix(color,vec3(.73,.59,.46),.22*veil);
     }
     color*=clamp(1.-detail*(1.73-.77*sun)*(1.-.73*relief),.54,1.68);
     color=rockLight(color,n,normalize(light),radius,id,pixel,relief);
+    if(id==4.){
+      // Dust moves above the terrain. Detached high-altitude water ice
+      // follows a different wind and is thinnest over the dust fronts.
+      vec3 view=turnGround(-rd*ob,phase);
+      vec3 lower=raised(n,view,6./radius);
+      vec3 upper=raised(n,view,23./radius);
+      vec3 dustWind=turnGround(lower,windPhase(id,lower.y,radius,0.));
+      vec3 iceWind=turnGround(upper,windPhase(id,upper.y,radius,1.));
+      float veil=billow(dustWind*vec3(17.,46.,17.));
+      float grain=billow(dustWind*vec3(137.,409.,137.)+veil*3.);
+      float haze=smoothstep(.47,.86,veil+.28*(grain-.5));
+      float ice=billow(iceWind*vec3(51.,183.,51.)+grain*.52);
+      float cirrus=smoothstep(.61,.86,ice)*(1.-haze);
+      color=mix(color,vec3(.81,.57,.37),haze*.49);
+      color=mix(color,vec3(.91,.92,.96),.34*cirrus);
+    }
   }else{
     vec3 flow=n*vec3(68.,id==2.?136.:252.,68.);
+    float age=clock*.00067;
+    flow+=vec3(.32*sin(age),.11*cos(.82*age),.26*sin(.73*age));
     float band=billow(flow)-.5;
     float thread=billow(flow*6.52+band*3.)-.5;
     if(id==2.){
@@ -279,6 +291,16 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,vec3 rd,float sun,float mu,floa
     }else if(id==6.){
       color=mix(vec3(value),raw,.79)*.882;
       color*=.968+.036*sin(uv.y*197.+band*.6)+.017*sin(uv.y*524.);
+      if(datum.y>.939){
+        // The northern jet outlines a rounded hexagon in polar projection.
+        // Keep its shape in the deep rotation frame; clouds flow through it.
+        float angle=6.2831853*(uv.x+w.phase-phase);
+        float side=mod(angle+.52359878,1.04719755)-.52359878;
+        float d=length(datum.xz)*cos(side)-.209+.002*thread;
+        float rim=1.-smoothstep(.001,.009+pixel/radius,abs(d));
+        color=mix(color,color*vec3(.63,.85,1.02),smoothstep(.011,.032,-d));
+        color*=1.-rim*(.16+.08*band);
+      }
     }else if(id==7.){
       color=raw*vec3(.843,.894,.92);
       color*=.98+.018*sin(uv.y*83.+.42*band)+.012*sin(uv.y*122.+.53*band);
@@ -290,6 +312,11 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,vec3 rd,float sun,float mu,floa
       color=vec3(.196,.443,.573)+vec3(.664,.604,.531)*v;
       color+=vec3(.27,.29,.30)*smoothstep(.39,.64,value);
       color*=.977+.018*sin(uv.y*101.+band*.48);
+    }
+    if(id>=7.){
+      // Broken, bright methane-ice streaks on the edge of rising fronts.
+      float methane=smoothstep(.19,.465,thread+.42*band);
+      color=mix(color,vec3(.82,.944,1.),methane*(id==8.?.41:.16));
     }
     float contrast=id==7.?.05:id==5.?.151:.096;
     color*=1.+(band+.72*thread)*contrast;

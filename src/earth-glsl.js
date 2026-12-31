@@ -2,8 +2,10 @@
 // Below that footprint, keep detail in planet / weather space and filter
 // each octave by its projected size. Distances and pixel widths are in km.
 export const earthShader=/*glsl*/`
-vec3 earthWind(vec3 p){
-  float drift=fract(clock*.00000079)+.0011*sin(p.y*27.)*sin(clock*.00052);
+// Two wind fields separate boundary-layer banks from high, fast cirrus.
+// The light ray follows the same moving coordinates as the camera.
+vec3 earthWind(vec3 p,float level){
+  float drift=windPhase(3.,p.y,6371.,level);
   return turnGround(p,drift);
 }
 // Drop subpixel octaves first. A low orbit sees detail overhead while
@@ -19,28 +21,40 @@ float earthBillow(vec3 p,float footprint){
 
 // Evaluate the same weather at the two view-ray intersections and on the
 // light ray. Thicker columns cast darker shadows, including over the ocean.
-vec3 cloudCover(vec3 p,vec3 sun,float detail,float pixel){
-  vec3 a=earthWind(p);
+vec3 cloudCover(vec3 p,vec3 sun,float detail,float pixel,float level){
+  vec3 a=earthWind(p,level);
   float mass=globeMap(cloudMap,spherical(a)).r;
   float curl=earthBillow(a*121.,pixel*(121./6371.));
-  float f=earthBillow(a*652.+curl*4.,pixel*(652./6371.));
+  float evolve=clock*.00174;
+  vec3 boil=vec3(sin(evolve),cos(evolve),sin(.82*evolve+.7));
+  float f=earthBillow(a*652.+curl*4.+boil*.39,pixel*(652./6371.));
   float light=0.;
   float erosion=0.;
   if(detail>.001){
-    vec3 q=a*2130.+vec3(1.32,-1.16,.78)*f;
+    vec3 q=a*2130.+vec3(1.32,-1.16,.78)*f+boil*.8;
     float head=dust(q);
     vec3 u=q.yzx*2.63+head*1.78;
-    float core=dust(u);
+    float resolve=1.-smoothstep(.46,1.7,pixel);
+    float core=mix(.5,dust(u),resolve);
     float fine=1.-smoothstep(.17,.87,pixel);
-    float crest=dust(u.zxy*2.28+core*1.3);
+    float crest=fine>.001?dust(u.zxy*2.28+core*1.3+boil*.5):.5;
     float ridge=(core-.5)+fine*.42*(crest-.5);
     erosion=detail*(.29*(head-.5)+.20*ridge);
-    light=detail*(.41*(head-dust(q+sun*.61))+.19*(core-dust(u+sun.yzx*.85))+.08*ridge);
+    light=detail*(.41*(head-dust(q+sun*.61))+.19*resolve*(core-dust(u+sun.yzx*.85))+.08*ridge);
   }
   float cover=mass*(.89+.50*curl+.77*(f-.5))+.15*(curl-.38);
   float bank=cover+erosion*smoothstep(.02,.31,cover);
   float broken=smoothstep(.45,.81,curl)*smoothstep(.58,.79,f+erosion)*detail;
   float density=smoothstep(.055+.052*detail,.84-.17*detail,bank);
+  if(level>.9){
+    // Sheared ribbons of ice above taller convective towers. A separate
+    // octave ceiling prevents single-pixel filaments on the horizon.
+    vec3 ribbon=a*vec3(104.,617.,104.)+curl*1.62+f*.41;
+    float cirrus=earthBillow(ribbon,pixel*.083);
+    float filament=smoothstep(.52,.83,cirrus)*smoothstep(.24,.65,curl);
+    density=max(density*smoothstep(.06,.57,mass),.47*filament);
+    broken*=.36;
+  }
   return vec3(max(.69*broken,density),f+erosion,light+.125*(mass-.5));
 }
 
@@ -90,10 +104,16 @@ vec3 earth(vec3 n,vec3 rd,float mu,float sunDot,float fresnel){
   vec3 sun=earthRotation*toSun;
   vec3 view=earthRotation*(-rd);
   float pixel=length(n-radial)*6371.*scenePixel()/max(.27,sqrt(mu));
-  float fine=resident(3.)*(1.-smoothstep(.52,2.5,pixel));
-  vec3 high=cloudCover(raised(g,view,9.2/6371.),sun,fine,pixel);
-  vec3 low=cloudCover(raised(g,view,2.7/6371.),sun,fine,pixel);
-  vec3 shadow=cloudCover(raised(g,sun,5.6/6371.),sun,fine,pixel);
+  // Earth weather is driven by the resident chart and procedural noise.
+  // A fast arrival must not wait for the unrelated terrain worker to finish.
+  float fine=probePass>.5?0.:1.-smoothstep(.64,3.85,pixel);
+  vec3 high=cloudCover(raised(g,view,10.7/6371.),sun,fine,pixel,1.);
+  vec3 low=cloudCover(raised(g,view,2.2/6371.),sun,fine,pixel,0.);
+  vec3 shadow=cloudCover(raised(g,sun,4.8/6371.),sun,fine,pixel,.36);
+  // A cloud crossed by the camera must no longer cover the ground.
+  float height=(length(radial)-1.)*6371.;
+  high.x*=smoothstep(7.,12.,height);
+  low.x*=smoothstep(.7,2.9,height);
   float ocean=0.;
   vec3 terrain=landCover(g,sun,pixel,ocean);
   float dif=max(0.,sunDot);
@@ -114,10 +134,38 @@ vec3 earth(vec3 n,vec3 rd,float mu,float sunDot,float fresnel){
   float city=smoothstep(.36,.88,urban);
   base+=vec3(1.41,.962,.68)*cities*(.24+2.8*city*city)*pow(1.-lit,2.);
   vec3 skyLight=direct+bounce*mix(vec3(1.),vec3(1.03,.79,.65),lit);
-  vec3 lower=vec3(.81,.86,.91)*(.78+.39*(low.y-.5)+low.z)*skyLight;
-  vec3 vapour=vec3(1.025,1.,.988)*(.88+.42*(high.y-.5)+high.z)*skyLight;
+  // The tops still catch the Sun when the ground has entered shadow.
+  float twilight=smoothstep(-.168,-.043,sunDot)*(1.-lit);
+  vec3 silver=vec3(1.,.52,.28)*twilight;
+  vec3 lower=vec3(.81,.86,.91)*(.78+.39*(low.y-.5)+low.z)*(skyLight+.11*silver);
+  vec3 vapour=vec3(1.025,1.,.988)*(.88+.42*(high.y-.5)+high.z)*(skyLight+.37*silver);
   vec3 result=mix(base,lower,.84*low.x);
-  result=mix(result,vapour,.94*high.x);
+  // Trace the transition between decks only through optically thick,
+  // resolved cloud banks. The sampled positions move in true parallax.
+  float activeBank=fine*(1.-smoothstep(1.25,3.3,pixel))*smoothstep(.25,.8,high.x+low.x)*smoothstep(2.6,8.,height);
+  if(activeBank>.004){
+    vec3 rgb=vec3(0.);
+    float trans=1.;
+    int steps=groundLOD.z<300.?2:4;
+    float lengthKm=6./float(steps);
+    for(int i=0;i<4;i++){
+      if(i>=steps||trans<.04)break;
+      float t=(float(i)+.5)/float(steps);
+      vec3 point=raised(g,view,(8.7-6.*t)/6371.);
+      vec3 p=earthWind(point,1.-t)*1115.;
+      float core=dust(p);
+      vec3 cell=p.zxy*3.1+core*1.46;
+      float plume=dust(cell);
+      float shade=dust(cell+sun.zxy*.65);
+      float parcel=mix(high.x,low.x,t)+.65*(core-.5)+.57*(plume-.5);
+      float opacity=1.-exp(-lengthKm*smoothstep(.29,.88,parcel)*.45/max(.4,mu));
+      vec3 color=mix(vapour,lower,t)*clamp(.94+.83*(plume-shade)+.33*(core-.5),.50,1.37);
+      rgb+=trans*opacity*color;
+      trans*=1.-opacity;
+    }
+    result=mix(result,rgb+trans*result,activeBank);
+  }
+  result=mix(result,vapour,(.94-.64*activeBank)*high.x);
   float grazing=pow(clamp(1.-mu,0.,1.),3.);
   vec3 haze=mix(vec3(.01,.076,.215),vec3(.067,.311,.681),lit);
   result=mix(result,haze+lit*vec3(.19,.143,.079),grazing*.77);

@@ -34,9 +34,9 @@ export function seleneNear(f,range=radioRange){
 
 // Planetary probes occupy the local centreline. A separate, parallel
 // lane for SELENE traffic preserves momentum and clears the largest hull.
-export function seleneExit(w){
+export function seleneExit(w,clearance=81){
   const p=w.exit.clone()
-  p.x+=Math.min(155,portalRadius*w.scale-85)
+  p.x+=Math.min(155,portalRadius*w.scale-Math.max(81,clearance)-4)
   return p
 }
 

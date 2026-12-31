@@ -1,3 +1,4 @@
+import {lockWalk} from './lock-walk.mjs'
 import assert from 'node:assert/strict'
 import {run,mobile} from './browser.mjs'
 
@@ -42,8 +43,16 @@ await run(async({p,key,click,shot,ticks,mark,val})=>{
   assert.match(await val('measurement'),/锁紧.*%/)
   await ticks(130)
   await release('Enter')
+  const route=lockWalk(p,ticks,shot)
+  await route.enter('tian')
+  await route.walk('w',17)
+  await shot('tian-console')
+  await route.walk('w',2.8)
   assert.equal(await val('panelTitle'),'交会完成')
-  await click('#refuel')
+  await click('#resume')
+  await ticks(1)
+  assert.ok(await p.isVisible('#transit'))
+  await route.back('tian',10.2)
   await ticks(1)
   assert.equal(await val('brakeKey'),'制动表')
   await hold('s','#throttle [data-key="KeyS"]')

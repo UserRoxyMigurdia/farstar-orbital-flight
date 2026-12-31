@@ -6,11 +6,36 @@ const write=(el,str)=>{if(el.textContent!==str)el.textContent=str}
 const names={mercury:'MERCURY',venus:'VENUS',mars:'MARS',jupiter:'JUPITER',saturn:'SATURN',
   uranus:'URANUS',neptune:'NEPTUNE',hole:'R–17'}
 const settings=routes.filter(w=>w.id!=='earth')
-export function gateConsole(f,world,audio,pause,resume){
+// The local gate uses the navigation chart. Only SELENE uses short-range
+// channel switching. Hide the outbound gate once we have passed through.
+export function gateSignal(f){
+  if(f.solar||f.preview||f.arrival||f.result||f.job||f.unattended||f.moored||f.field>.4)return null
+  const target=f.mark==='gate'
+  const delta=f.gate.clone().sub(f.p)
+  const distance=delta.length()
+  if(distance>f.aperture*(target?12:4))return null
+  if(!target){
+    const velocity=f.low?f.v.clone().sub(f.port.v):f.v
+    if(delta.dot(velocity)<=0)return null
+  }
+  return {target,distance}
+}
+
+export function gateConsole(f,world,audio,pause,resume,navigate){
   const panel=by('gateConsole'),notice=by('gateNotice'),apply=by('gateApply'),list=by('gateList')
   const status=by('gateRule'),flash=by('gateSwitch'),meter=by('gateMeter')
   let selected,busy=false,session=0,stage=-1,lastAddress
   const gateKey=by('gateButton').querySelector('i')
+  const local=document.createElement('button')
+  local.hidden=true
+  local.id='localGateNotice'
+  local.innerHTML='<span><small>附近设备　/　星际通航署</small><b></b></span><span><kbd></kbd><span></span></span>'
+  const title=local.querySelector('b'),shortcut=local.querySelector('kbd'),action=local.lastChild.lastChild
+  local.onclick=()=>{
+    local.blur()
+    if(!local.hidden)navigate()
+  }
+  notice.after(local)
   write(by('gateSize'),(2*gateSite.opening/1000).toFixed(1)+' km')
   write(by('gateAltitude'),gateSite.altitude/1000+' km')
   const rows=settings.map(w=>{
@@ -104,6 +129,16 @@ export function gateConsole(f,world,audio,pause,resume){
   function update(){
     const next=f.seleneNext
     const visible=!f.job&&!f.result&&!f.unattended&&!!seleneNear(f)
+    const signal=visible?null:gateSignal(f)
+    local.hidden=!signal
+    if(signal){
+      const {target,distance}=signal
+      const range=distance>=1000?(distance/1000).toFixed(2)+' km':Math.round(distance)+' m'
+      const dest=f.lowLink?'土星近环港':worlds[f.destination].name
+      write(title,'星门 → '+dest+'　'+range)
+      write(shortcut,target?'N':'G')
+      write(action,target?'选航线':'标记')
+    }
     notice.hidden=!visible
     gateKey.hidden=visible
     if(!visible){stage=-1;return}
