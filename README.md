@@ -2,7 +2,7 @@
 
 > 03:17:42，远星 04 停止应答。黑洞轨道上，每隔 47 秒，R-17 天线前方就有一片星光熄灭。七号，请把他们的定位带回天枢。
 
-**打开方式**　下载仓库或解压试玩包，双击根目录的 **index.html**。使用支持 WebGL 2 且开启硬件加速的 Chrome 或 Edge。无需服务器、联网或安装依赖。[已发布的 v3.3.0 离线包](https://github.com/UserRoxyMigurdia/farstar-orbital-flight/releases/download/v3.3.0/Farstar-Offline.zip)。
+**打开方式**　下载仓库或解压试玩包，双击根目录的 **index.html**。使用支持 WebGL 2 且开启硬件加速的 Chrome 或 Edge。无需服务器、联网或安装依赖。[下载 v3.4.0 离线包](https://github.com/UserRoxyMigurdia/farstar-orbital-flight/releases/download/v3.4.0/Farstar-Offline.zip)。
 
 **自选出发地**　打开仓库里的最新版，出航前点“地球轨道”或“月球千帆”，也可以按 **Home / End**。默认在地球轨道。选择千帆时，自己的飞船停在中央起飞区，另外八艘在前方的机位列队。按 **B** 出舱，走到其他舰的升降台外侧或反重力光圈，按 **E** 换乘。也可以点左上角舰号或在暂停菜单中打开停机坪。重型舰按住 **Shift** 起飞，其他飞船按住 **E**。
 
