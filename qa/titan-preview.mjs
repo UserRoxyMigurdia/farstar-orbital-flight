@@ -11,7 +11,7 @@ await run(async({p,chart,key,ticks,val,play})=>{
   await chart('earth')
   await key('k')
   await key('x')
-  await ticks(15600)
+  await ticks(18000)
   await play([[mainBurn,'w']])
   await p.keyboard.down('s')
   await ticks(mainBurn-120*36)
@@ -25,8 +25,8 @@ await run(async({p,chart,key,ticks,val,play})=>{
   let frames=0
   async function film(seconds,speed=1){
     for(let j=0;j<seconds*fps;j++){
-      const jpg=await p.evaluate(step=>{
-        window.ticks(step)
+      const jpg=await p.evaluate(async step=>{
+        await window.ticks(step)
         return document.querySelector('#world').toDataURL('image/jpeg',.975).split(',')[1]
       },speed*120/fps)
       if(!encoder.stdin.write(Buffer.from(jpg,'base64')))await once(encoder.stdin,'drain')

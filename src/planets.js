@@ -1,3 +1,4 @@
+import {seleneExit} from './selene.js'
 import {frameRotation,sunDirection} from './solar.js'
 import * as T from 'three'
 import {harbor} from './harbor.js'
@@ -17,7 +18,7 @@ function updateOrbit(out,w,position,time){
   out.sun.copy(sunDirection(w.id,time)).applyMatrix3(out.basis)
   out.fixedStars.setFromMatrix4(matrix.makeRotationFromQuaternion(frameRotation(w.id,time)))
   out.figure.set(w.index,w.eq/w.polar,.00465047/w.au,1/w.eq)
-  out.phase=w.longitude+time/(86400*w.day)
+  out.phase=(w.longitude+time/(86400*w.day))%1
   if(w.moon)out.moon.set(...moonPosition(w,time,satellite),w.moon.radius)
   else out.moon.set(0,0,0,0)
 }
@@ -78,12 +79,13 @@ export async function preparePlanets(u,loader,renderer,limit,maps){
     failed.delete(id)
   }
   const local=V()
-  function update(f,camera,near){
-    const next=f.arrival?f.body:f.destination
+  function update(f,camera,near,lunarAddress){
+    const next=lunarAddress??(f.arrival?f.body:f.destination)
     const live=near?.id||f.body
     if(!f.preview){
       wanted.clear()
       wanted.add(live);wanted.add(next)
+      if(lunarAddress&&f.seleneNext)wanted.add(f.seleneNext)
       preload(live)
       preload(next)
     }
@@ -95,7 +97,11 @@ export async function preparePlanets(u,loader,renderer,limit,maps){
     u.resolvedBody.value.set(near?worlds[live].index:0,near?.blend||0)
     if(f.planetary)updateOrbit(u.livePlanet.value,f.world,local.copy(f.p).add(camera.position),f.orbitTime)
     else if(near?.blend&&isOuterPort(live))updateOrbit(u.livePlanet.value,worlds[live],near.eye,f.orbitTime)
-    if(isOuterPort(next))updateOrbit(u.linkPlanet.value,worlds[next],f.arrival?local:f.lowLink?harbor(f.orbitTime).exit:worlds[next].exit,f.orbitTime)
+    if(isOuterPort(next)){
+      const dest=worlds[next]
+      const entry=f.arrival?local:lunarAddress?seleneExit(dest):f.lowLink?harbor(f.orbitTime).exit:dest.exit
+      updateOrbit(u.linkPlanet.value,dest,entry,f.orbitTime)
+    }
     if(f.preview)return // Keep the live flight’s loaded maps during an orbit preview.
     for(const [id,t] of cache){
       if(!wanted.has(id)){t.dispose();cache.delete(id)}
@@ -222,85 +228,53 @@ vec3 traceRings(Planet w,vec3 rd,float surfaceDistance,vec3 bg){
   }
   return mix(bg,color,alpha);
 }
-float stripes(vec2 p){
-  vec2 bend=vec2(noise(p*.41),noise(p*.42+13.56))-.5;
-  p+=bend*2.8;
-  return .53*noise(p)+.29*noise(p*2.31+17.)+.13*noise(p*5.34)+.05*noise(p*12.86);
+vec3 sampleWorld(bool remote,vec2 uv){
+  return remote?globeMap(linkMap,uv):globeMap(liveMap,uv);
 }
-vec3 sampleWorld(bool remote,vec2 uv,vec2 dx,vec2 dy){
-  return remote?textureGrad(linkMap,uv,dx,dy).rgb:textureGrad(liveMap,uv,dx,dy).rgb;
-}
-// Shallow bowls with a lit rim and a shadowed inner wall. The unresolved
-// craters are decorative relief. They never alter the collision radius.
-float craterRelief(vec2 p,vec2 sunlight){
-  vec2 tile=floor(p);
-  vec2 center=.5+.31*(vec2(hash(tile),hash(tile+7.17))-.5);
-  vec2 delta=fract(p)-center;
-  float radius=.076+.22*hash(tile-9.68);
-  float span=length(delta)/radius;
-  float angle=dot(delta,sunlight)/max(.0001,length(delta));
-  float wall=smoothstep(.33,.88,span)*(1.-smoothstep(.88,1.02,span));
-  float rim=smoothstep(.91,1.05,span)*(1.-smoothstep(1.05,1.31,span));
-  return .61*(rim-wall)*angle+.19*rim-.14*(1.-smoothstep(.67,.95,span));
-}
-vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,float sun,float mu){
+vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,vec3 rd,float sun,float mu,float relief){
   float id=w.figure.x;
-  vec2 uv=spherical(normalize(pos));
-  uv.x+=w.phase;
+  vec3 ob=vec3(1.,w.figure.y,1.);
+  vec3 radial=normalize(pos),datum=normalize(pos*ob);
+  vec2 uv=spherical(radial);
   float lat=uv.y;
-  float t=clock;
+  float phase=w.phase;
   bool gas=id>4.5;
   bool cloud=gas||id==2.;
-  if(id==2.)uv.x-=t/345600.;
+  if(id==2.)phase-=fract(clock/345600.);
   if(gas){
-    // Bounded shear keeps weather systems coherent over long observations.
     float jets=sin(lat*65.+.17*sin(lat*139.))*.7+.3*sin(lat*134.);
-    uv.x+=.00081*jets*sin(.009*t);
+    phase+=.00081*jets*sin(.009*clock);
   }
-  vec2 dx=dFdx(uv),dy=dFdy(uv);
-  dx.x-=floor(dx.x+.5);dy.x-=floor(dy.x+.5);
-  vec3 raw=sampleWorld(remote,uv,dx,dy);
+  uv.x+=phase;
+  vec3 raw=sampleWorld(remote,uv);
   float value=dot(raw,vec3(.28,.57,.15));
-  // Approximate slant footprint in km. Cross-fade detail as the ground
-  // resolves, regardless of which body the pilot has marked.
-  float pixel=length(pos-w.eye)*frame.y*.00135/(w.figure.w*max(.14,mu));
+  float radius=1./w.figure.w;
+  float pixel=length(pos-w.eye)*radius*scenePixel()/max(.29,sqrt(mu));
+  vec3 n=turnGround(datum,phase);
+  vec3 light=turnGround(w.sun*ob,phase);
   vec3 color=raw;
   if(!cloud){
-    // Small relief is estimated from the local luminance gradient. It
-    // strengthens existing crater rims without placing lights on the night side.
-    vec2 stepUV=vec2(w.sun.z*pos.x-w.sun.x*pos.z,w.sun.y-dot(w.sun,pos)*pos.y)*vec2(.00023,.00046);
-    vec3 slope=sampleWorld(remote,uv+stepUV,dx,dy)-sampleWorld(remote,uv-stepUV,dx,dy);
+    // The broad photographic relief fades into the local height field.
+    vec2 stepUV=vec2(w.sun.z*radial.x-w.sun.x*radial.z,w.sun.y-dot(w.sun,radial)*radial.y)*vec2(.00023,.00046);
+    vec3 slope=sampleWorld(remote,uv+stepUV)-sampleWorld(remote,uv-stepUV);
     float detail=dot(slope,vec3(.27,.57,.16));
-    float rock=stripes(uv*vec2(8600.,4350.))-.5;
     if(id==1.)color=pow(raw,vec3(1.38))*vec3(1.18,1.115,1.055);
     else{
       color=mix(vec3(value),raw,.72)*vec3(1.11,1.04,1.09);
-      float veil=smoothstep(.46,.89,stripes(uv*vec2(104.,153.)+vec2(.00034*t,0.)));
+      float veil=smoothstep(.46,.89,billow(n*vec3(19.,48.,19.)+vec3(.00034*clock,0.,0.)));
       color=mix(color,vec3(.73,.59,.46),.22*veil);
     }
-    color*=clamp(1.-detail*(1.73-.77*sun)+.19*rock,.54,1.68);
-    float closeUp=1.-smoothstep(.39,2.2,pixel);
-    if(closeUp>0.){
-      vec2 east=normalize(vec2(-pos.z,pos.x)+.000001);
-      vec2 light=vec2(dot(east,w.sun.xz),w.sun.y-pos.y*sun);
-      vec2 local=uv*vec2(1024.,512.);
-      float bowls=craterRelief(local,light);
-      float fine=1.-smoothstep(.08,.41,pixel);
-      if(fine>0.)bowls+=.65*fine*craterRelief(local*5.+4.73,light);
-      float ridges=noise(local*7.0)*.62+.38*noise(local*16.)-.5;
-      float land=pow(max(0.,1.-pos.y*pos.y),.3);
-      float rockType=id==1.?.81:.35;
-      color*=1.+closeUp*land*(rockType*bowls+.34*ridges);
-    }
+    color*=clamp(1.-detail*(1.73-.77*sun)*(1.-.73*relief),.54,1.68);
+    color=rockLight(color,n,normalize(light),radius,id,pixel,relief);
   }else{
-    vec2 base=uv*vec2(386.,id==2.?460.:830.);
-    float band=stripes(base+vec2(t*.0028,0.))-.5;
-    float thread=stripes(base*vec2(6.,8.)+vec2(band*3.+.006*t,band*4.))-.5;
+    vec3 flow=n*vec3(68.,id==2.?136.:252.,68.);
+    float band=billow(flow)-.5;
+    float thread=billow(flow*6.52+band*3.)-.5;
     if(id==2.){
       color=vec3(1.,.916,.728)*(.73+(value-.69)*.97);
       color+=vec3(.085,.092,.13)*band;
     }else if(id==5.){
-      color=pow(mix(vec3(value),raw,1.06),vec3(1.19))*vec3(1.01,.952,.88);
+      color=pow(max(vec3(0.),mix(vec3(value),raw,1.06)),vec3(1.19))*vec3(1.01,.952,.88);
       color*=.99+.067*sin(uv.y*173.+2.*band)*smoothstep(.2,.65,value);
     }else if(id==6.){
       color=mix(vec3(value),raw,.79)*.882;
@@ -319,15 +293,7 @@ vec3 surfaceAlbedo(bool remote,Planet w,vec3 pos,float sun,float mu){
     }
     float contrast=id==7.?.05:id==5.?.151:.096;
     color*=1.+(band+.72*thread)*contrast;
-    float closeUp=1.-smoothstep(gas?4.:1.,gas?31.:6.,pixel);
-    if(closeUp>0.){
-      vec2 filaments=uv*vec2(4096.,id==6.?12288.:7168.);
-      filaments+=vec2(7.*thread,4.*band);
-      float crest=noise(filaments)+.46*noise(filaments*2.9)-.73;
-      float detail=1.-smoothstep(gas?1.:.3,gas?8.:1.6,pixel);
-      crest+=detail*.5*(noise(filaments*7.+2.81*crest)-.5);
-      color*=1.+closeUp*contrast*(1.82*crest+.34*thread);
-    }
+    color=weatherLight(color,n,turnGround(-rd*ob,phase),light,radius,id,pixel);
   }
   float day=smoothstep(cloud?-.105:-.045,.085,sun);
   float incidence=pow(max(.00001,sun),cloud?.52:.64);
@@ -386,21 +352,39 @@ vec3 solarSky(vec3 ray,Planet w,bool remote){
   // Subtract the squared impact parameter at solar distances instead of
   // subtracting two nearly equal squared distances to the observer.
   vec3 miss=cross(eye,dir);
-  float disc=a-dot(miss,miss);
+  // Venus is optically opaque well above its rocky surface.
+  float datum=id==2.?1.+min(60.*w.figure.w,max(0.,length(eye)-1.0001)):1.;
+  float disc=a*datum*datum-dot(miss,miss);
+  // The atmospheric veil must meet this same oblate limb, including the
+  // offset of the opaque cloud deck above Venus's rocky radius.
+  limbElevation=(b*inversesqrt(a)+sqrt(max(0.,dot(eye,eye)-datum*datum)))/length(eye);
   float impact=length(eye-dir*min(b/a,0.));
-  float height=impact-1.;
+  float height=impact-datum;
   float d=1.e8;
   vec3 color;
   float toSunDot=dot(rd,w.sun);
   vec3 tangent=normalize(w.eye-rd*b/a);
-  if(b<0.&&disc>=0.){
-    d=(-b-sqrt(max(0.,disc)))/a;
+  bool hit=b<0.&&disc>=0.;
+  if(hit)d=(-b-sqrt(max(0.,disc)))/a;
+  float relief=0.;
+  if(!remote&&(id==1.||id==4.)&&resident(id)>0.&&b<0.&&disc>-.005){
+    float radius=1./w.figure.w;
+    float pixel=(-b-sqrt(max(0.,disc)))/a*radius*scenePixel()/max(.32,sqrt(sqrt(max(0.,disc))));
+    // Do not trap an impact camera inside the illustrative relief.
+    relief=rockWeight(id,pixel)*smoothstep(.6,4.5,(length(eye)-1.)*radius);
+    if(relief>.003){
+      float phase=w.phase*6.2831853;
+      hit=reliefHit(eye,dir,a,b,disc,vec2(cos(phase),sin(phase)),id,radius,relief,pixel,d);
+    }
+    if(!hit)d=1.e8;
+  }
+  if(hit){
     vec3 pos=w.eye+rd*d;
     vec3 n=normalize(pos*ob*ob);
     float sun=dot(n,w.sun);
     float mu=clamp(-dot(n,rd),0.,1.);
     occluded=true;
-    color=surfaceAlbedo(remote,w,pos,sun,mu);
+    color=surfaceAlbedo(remote,w,pos,rd,sun,mu,relief);
     if(id!=1.){
       vec3 scatter=id==2.?vec3(1.,.84,.59):id==4.?vec3(.95,.55,.31):
         id==5.?vec3(.70,.79,.91):id==6.?vec3(.97,.84,.65):vec3(.49,.85,1.);

@@ -5,6 +5,7 @@ import {group,box,tube,hoop,slab,rod,sector,nozzle,polar,pi,tau,sym,circle,span}
 import {prototypes} from './prototypes.js'
 import {finish,contactShadows} from './surfaces.js'
 import {exhaust} from './leviathan.js'
+import {fieldLights,winding} from './field-light.js'
 import {panelFinishes,patina} from './hull-finish.js'
 import {glow} from './hardware.js'
 import {batch} from './science-ships.js'
@@ -321,7 +322,10 @@ function radiatorHull(root,[,,,g,s]){
     for(const x of [-1.47,-.74,0,.74,1.47]){
       skin(box(cabin,[x+1.6*k,-.83,.117],[.39,.37,.39]),'alloy')
     }
-    for(const f of sym)skin(hoop(body,[-17.56,3.84*f,k*3.01],2.95,.16),'copper')
+    for(const f of sym){
+      skin(hoop(body,[-17.56,3.84*f,k*3.01],2.95,.16),'copper')
+      skin(hoop(body,[-17.79,3.84*f,k*3.01],2.97,.083),'drive')
+    }
   }
   for(let i=0;i<6;i++)skin(box(body,[29.72,.93,i-2.5],[.19,.49,.67]),i===1||i===3?'cabin':'glass')
 }
@@ -397,6 +401,13 @@ function freightHull(root,[l,w,h,g,s,,j]){
       trunk(spar,[x+2*k,-top-2.93,.12],undefined,8.97,5)
     }
     const panel=group(root,[-fore-6,axisY,k*(wide*.624)])
+    // The side bus returns down the outer edge of the thrust frame.
+    const back=-fore-12.37,z=wide*.572*k
+    for(let i=-1;i<=1;i++){
+      const y=axisY+i*top*.46
+      skin(box(root,[back+.18,y,z],[.72,top*.45,.83],1,.09),'graphite')
+      skin(rod(root,[back-.21,y-top*.18,z],[back-.21,y+top*.18,z],.2,.2),'drive')
+    }
     skin(box(panel,[-.23,0,k*.42],[8.6,11.1,.64],1,.17),'graphite')
     skin(box(panel,[-.16,0,k*.87],[7.63,6.11,.33],1,.09),'carbon')
     sign(panel,[-.16,0,k*1.065],7.88,4.54,facing(k))
@@ -490,7 +501,9 @@ function haloHull(root,[l,w,h,g,,n]){
   circle(count,(a,i)=>{
     skin(sector(root,-D*.484,R-.94*W,R-.12*W,a+.04,a+da-.04,.45,1,.05),'shield')
     skin(sector(root,-D*.521,R-.77*W,R-.45*W,a+.056,a+da-.05,.32,1,.06),'carbon')
-    skin(sector(root,-D*.547,R-.71*W,R-.63*W,a+.09,a+da*.73,.19),'drive')
+    const coil=skin(sector(root,-D*.547,R-.71*W,R-.63*W,a+.09,a+da*.73,.19),'drive')
+    coil.userData.arc=[]
+    span(11,(_,t)=>coil.userData.arc.push(V(...polar(-D*.547,R-.67*W,a+.09+t*(da*.73-.09)))))
     skin(sector(root,-D*.54,R-.34*W,R-.13*W,a+.052,a+da*.61,.36,1,.045),'tile')
     const y=R-.48*W
     span(6,(_,u)=>{
@@ -637,6 +650,21 @@ function collectPorts(root){
   return ports
 }
 
+// Read the unbatched centre lines so the light follows each swept rail and
+// the non-uniformly scaled ring, including the gaps between armour plates.
+function collectCoils(model){
+  const paths=[]
+  model.traverse(node=>{
+    if(node.userData.surface!=='drive')return
+    const {radius,height}=node.geometry.parameters
+    const arc=node.userData.arc
+    const points=arc||(radius?winding(radius,0,0).points:[V(0,-height/2,0),V(0,height/2,0)])
+    for(const p of points)p.applyMatrix4(arc?node.parent.matrixWorld:node.matrixWorld)
+    paths.push({points,bank:radius||arc?Math.sign(points[0].z):0})
+  })
+  return paths
+}
+
 const types={tower:[tower,radiatorHull],cargo:[cargo,freightHull],halo:[torus,haloHull]}
 export function prototypeShip(id){
   const spec=prototypes[id],{dna}=decode(spec.path)
@@ -647,6 +675,7 @@ export function prototypeShip(id){
   model.traverse(o=>{if(o.userData.jet==='main')bellBands(o)})
   model.rotation.y=pi/2
   const ports=collectPorts(model)
+  const coils=collectCoils(model)
   const paints=palette(spec)
   ship.name=spec.id
   ship.userData.shape=spec.path
@@ -666,22 +695,26 @@ export function prototypeShip(id){
   model.traverse(o=>{if(o.userData.beacon)marks.push(o.getWorldPosition(V()).toArray())})
   const beacons=marks.map((pos,i)=>glow(ship,...pos,2.86,[0xabf9ef,0xff6943,0xf4f7ff][i],.6))
   const spill=new T.PointLight(0xffe8c5,0,id==='halo'?15:24)
+  const source=id==='halo'?[35,0,6]:id==='tower'?[11.5,0,4]:[9,10,1]
+  const light=fieldLights(ship,spill,coils,id==='halo'?4.5:id==='tower'?5:3.2,source)
   const mouth=ports.find(p=>p.type==='main').p
   const reverse=ports.find(p=>p.type==='retro').p
   ship.add(spill)
-  const hot=new T.Color(0xffeed7),blue=new T.Color(0xbce9ff),amber=new T.Color(0xffa24d)
+  const hot=new T.Color(0xffeed7),blue=new T.Color(0xbce9ff)
   const smooth=T.MathUtils.smoothstep
   ship.animate=(time,burn,torque,cruise,preparing,progress)=>{
     const fraction=cruise?1:preparing?progress:0
     const main=cruise?0:Math.sqrt(Math.max(0,-burn.z))
     const retro=cruise?0:Math.sqrt(Math.max(0,burn.z))
-    const field=cruise?.27+.73*Math.min(1,burn.length()/2.6):smooth(fraction,.81,1)*(.39+.17*Math.sin(time*4))
+    const field=light(time,burn,cruise,fraction)
     paints.pump.color.setHex(0x182127).lerp(blue,.86*smooth(fraction,.16,.73))
-    paints.drive.color.setHex(0x253236).lerp(cruise?blue:amber,field)
+    paints.drive.color.setHex(0x253236).lerp(field.tint,field.peak)
     paints.chamber.color.setHex(0x1b1512).lerp(hot,main)
     paints.brake.color.setHex(0x17181d).lerp(hot,retro)
-    spill.position.set(0,0,retro>main?reverse.z-.46:mouth.z+.48)
-    spill.intensity=cruise?0:main*151+retro*78
+    if(!field.peak){
+      spill.position.set(0,0,retro>main?reverse.z-.46:mouth.z+.48)
+      spill.intensity=main*151+retro*78
+    }
     for(const blink of beacons)blink.material.opacity=.15+.75*Math.max(0,Math.cos(time*3.84))**31
     fire(time,burn,torque,cruise)
   }

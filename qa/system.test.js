@@ -130,6 +130,7 @@ test('all eight planets can be measured in one manual flight without refuelling'
   const f=new Flight(undefined,'transport')
   f.started=true
   f.designate('probe')
+  f.helm.step(-1)
   for(const [name,tape] of Object.entries(solar)){
     const dest=name.split('-')[1]
     if(dest)assert.ok(f.setRoute(dest))

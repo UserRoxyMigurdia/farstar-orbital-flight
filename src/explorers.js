@@ -7,13 +7,13 @@ const V=(...v)=>new Vector3(...v)
 // thrust limits are for one axis. Solar pressure is independent of the RCS.
 export const explorers={
   sail:{
-    dry:8200,fuel:2100,exhaust:4340,forward:42000,reverse:26000,lateral:12500,
+    dry:7150,fuel:3150,exhaust:4340,forward:84000,reverse:52000,lateral:25000,
     moments:V(42,42,13),openMoments:V(117,117,163),arms:V(14,14,5.1),
     rates:V(.42,.42,.58),jets:V(18500,18500,28000),
     dock:25,nose:23,extent:23,view:161,yaw:.935
   },
   torch:{
-    dry:64000,fuel:16000,exhaust:7800,forward:184000,reverse:107000,lateral:62000,
+    dry:56000,fuel:24000,exhaust:7800,forward:368000,reverse:214000,lateral:124000,
     moments:V(1090,1090,75),arms:V(39,39,9),
     rates:V(.21,.21,.43),jets:V(245000,245000,102000),
     dock:55,nose:52,extent:53,view:145,yaw:1.05

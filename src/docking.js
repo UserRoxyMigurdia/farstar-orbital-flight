@@ -14,7 +14,7 @@ export function canMatch(f){
 // the Z travel of three simultaneous, independently limited braking burns.
 // The estimate only chooses when to start braking. Never steer at the port.
 export function stopDepth(f){
-  const spec=engine(f),gain=f.modern?f.helm.gain:1
+  const spec=engine(f),gain=f.helm.gain
   const mass=f.mass,inv=f.q.clone().invert()
   const v=f.v.clone().applyQuaternion(inv)
   const travel=V(v.x*Math.abs(v.x)/spec.lateral,v.y*Math.abs(v.y)/spec.lateral,
@@ -29,7 +29,7 @@ export function dockThrust(f,keys,dt,gravity,a){
   const braking=f.dockMode==='brake'
   f.dockMode=''
   if(!canMatch(f)||f.power>0||!f.fuel)return
-  const spec=engine(f),gain=f.modern?f.helm.gain:1
+  const spec=engine(f),gain=f.helm.gain
   const mass=f.mass,inv=f.q.clone().invert()
   const {p,v}=f,r=Math.hypot(p.x,p.y)
   if(p.z>0&&r<=180){

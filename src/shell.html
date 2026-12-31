@@ -4,38 +4,119 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#050b13">
-<title>远星 · 回声盲区</title>
+<title>FARSTAR · 远星 · 回声盲区</title>
 <style>/*STYLE*/</style>
 </head>
 <body>
 
 <canvas id="world" aria-label="远星手动轨道飞行"></canvas>
-<div id="shade"></div>
+<div id="shade"><div id="strain"></div></div>
 <div id="replay" hidden></div>
-<section id="walk" hidden aria-label="指挥舱漫游">
+<section id="walk" hidden aria-label="舱内及月面步行">
   <header><span id="walkShip"></span><span id="walkState"></span>
     <div id="walkMotion"><span id="walkTime"></span><span id="walkSpeed"></span></div>
+    <button id="walkHatch" hidden title="通过气闸出舱 (B)">出舱</button>
     <button id="walkView" title="切换漫游视角 (C)">第一人称</button>
     <button id="walkBack" title="返回驾驶 (F4 / Esc)">返回驾驶</button>
   </header>
   <div id="walkRecovery" hidden>
     <div><span id="returnPhase">缓冲液回收</span><strong id="returnTime"></strong></div>
     <div id="returnTrack"><i></i></div>
-    <small>主驱断电　·　保持滑行　·　解锁后离座</small>
+    <small id="returnHint">主驱断电　·　保持滑行　·　解锁后离座</small>
   </div>
   <div id="walkAccess"><span id="walkGuide"></span><button id="walkLadder" hidden></button></div>
+  <div id="walkJet" hidden>
+    <span id="walkJetState"></span><i><b></b></i><span id="walkPressure"></span>
+    <span id="walkAltitude"></span>
+  </div>
+  <div id="evaActions" hidden>
+    <button id="walkRun" aria-pressed="false">快走</button><button id="walkJump" aria-pressed="false">按住喷射</button>
+  </div>
   <div id="walkPad" aria-label="步行摇杆"><i></i></div>
-  <footer>W A S D　行走　　拖动 / 方向键　环顾　　E　攀梯　　C　视角　　H　隐藏　　F4　回座</footer>
+  <footer id="walkHelp">W A S D　行走　　拖动 / 方向键　环顾　　E　攀梯　　C　视角　　H　隐藏　　F4　回座</footer>
+  <div id="evaPause" hidden><button id="resumeEVA">继续月面行走</button></div>
+</section>
+<section hidden id="gateConsole" role="dialog" aria-modal="true" aria-labelledby="gateTitle" tabindex="-1">
+  <div id="gateRack">
+    <header>
+      <svg width="46" height="34" viewBox="0 0 46 34" fill="currentColor" aria-hidden="true">
+        <path d="M1 31 18 3h6L7 31zm10 0L28 3h6L17 31zm11 0 9-15 4 6-5 9zm13 0 3-5 3 5z"/>
+      </svg>
+      <div>星际通航署<small>INTERPLANETARY TRANSIT AUTHORITY</small></div>
+      <button id="gateClose" title="关闭面板 (Esc)">关闭 <kbd>ESC</kbd></button>
+    </header>
+    <div id="gateChannel"><div><small>LGA–01　/　SELENE</small><h2 id="gateTitle">星门控制</h2></div>
+      <div id="gateLive"><small>当前通道</small><b id="gateNow"></b></div>
+    </div>
+    <div id="gateStats"><span>月轨高度 <b id="gateAltitude"></b></span><span>净空直径 <b id="gateSize"></b></span><span>门距 <b id="gateDist"></b></span></div>
+    <div id="gateSelect">远端节点 <small>ROUTE SELECT</small><span>飞行暂停</span></div>
+    <div id="gateList" role="group" aria-label="选择星门目的地"></div>
+    <div id="gateRule" role="status"></div>
+    <button id="gateApply"><span>切换连接</span><kbd>ENTER</kbd></button>
+  </div>
 </section>
 <div id="hud">
+  <button id="gateNotice" aria-controls="gateConsole" aria-keyshortcuts="G" hidden>
+    <span id="gateBeacon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <span id="gateCall"><small>附近设备　/　星际通航署</small><b>SELENE　星门</b></span>
+    <span id="gateConnect"><kbd>G</kbd> 连接</span>
+    <span id="gateSwitch" hidden></span>
+    <span id="gateMeter" hidden></span>
+  </button>
+  <button id="evaButton" aria-keyshortcuts="B" hidden>月面出舱 <kbd>B</kbd></button>
+  <button id="quickRun" hidden aria-label="天枢外勤 (7)">
+    <svg viewBox="0 0 44 44" fill="none" stroke="currentColor"><circle cx="22" cy="22" r="14"/><ellipse cx="22" cy="22" rx="22" ry="6" transform="rotate(-34 22 22)"/><circle cx="33" cy="10" r="2.5" fill="currentColor"/></svg>
+    <span>天枢外勤<small>探索　打捞　救援</small></span><kbd>7</kbd>
+  </button>
+  <button id="quickJob" hidden aria-label="白鹭搜救行动 (6)">
+    <span>白鹭搜救 <kbd>6</kbd></span>
+    <small id="jobTease"></small>
+  </button>
+  <section id="jobReadout" hidden aria-label="搜救指引">
+    <header><span id="jobTitle"></span><time id="jobTime"></time></header>
+    <div class="jobBar"><i id="jobProgress"></i></div>
+    <kbd id="workKey" hidden></kbd><b id="jobAim"></b><span id="jobCue"></span>
+    <small id="jobRadio" role="status"></small>
+  </section>
+  <aside id="trackPanel" hidden aria-label="实时滑行航迹">
+    <section id="pilotGuide">
+      <header>滑行预览 <span>沿途高度</span></header>
+      <canvas id="routeView" width="576" height="236" aria-label="从左到右为按当前航向滑行后的高度变化"></canvas>
+      <div><kbd id="pilotKey"></kbd><b id="pilotAction"></b><small id="pilotTipText"></small></div>
+      <div id="pilotMeter" hidden><i></i></div>
+    </section>
+    <div class="trackHead"><b id="trackBody"></b><span id="trackType"></span></div>
+    <canvas id="flightPlot" width="616" height="344" aria-label="轨道面投影，径向朝上，滑行轨迹与交点"></canvas>
+    <div id="trackData">
+      <div>近心点 <b id="trackPe"></b></div><div>远心点 <b id="trackAp"></b></div>
+      <div>径向 <b id="trackRadial"></b></div><div>切向 <b id="trackTangent"></b></div>
+    </div>
+    <div class="trackLine" id="trackNext"></div><div class="trackLine" id="trackFix"></div>
+    <div class="trackLine" id="trackBurn"></div>
+    <div class="trackLine" id="trackTrim" hidden></div>
+    <div class="trackLine" id="trackEngine"></div>
+    <div id="thrustStrip"><i></i></div>
+  </aside>
+  <section id="cruiseStrip" aria-label="自动巡航" hidden>
+    <strong id="cruisePhase" role="status"></strong>
+    <div id="warpRail">
+      <input id="warpSlider" type="range" min="0" max="4" step="1" value="0"
+        aria-label="巡航时间倍率" title="拖动调节时间倍率 · 1× 至 16×">
+    </div>
+    <button id="warp" aria-keyshortcuts="8" title="切换时间倍率 (8)">
+      <b id="warpRate"></b><small id="warpLimit" hidden></small>
+    </button>
+  </section>
   <section id="pressure" hidden aria-label="乘员与结构">
     <div><span id="pressurePhase"></span><strong id="remaining"></strong></div>
     <div id="meter"><i></i></div><small id="procedure"></small>
     <small id="pilotTip" hidden></small>
+    <button id="fastPrep" hidden aria-pressed="false"></button>
   </section>
   <section id="brakePanel" aria-label="手动制动参考" hidden>
     <div class="brakeHead"><span>手动制动</span><span id="brakeBasis"></span></div>
     <div id="brakeOrder"><strong id="brakeNext"></strong><small id="brakeHold"></small><span id="brakeTail"></span></div>
+    <div id="brakeStrip"><i></i></div>
     <div class="brakeStats">
       <span>预计停距 <b id="brakeDistance"></b></span>
       <span>剩余用时 <b id="brakeTime"></b></span>
@@ -47,6 +128,9 @@
       <span id="helm"><button id="damping" title="角速度阻尼 (Y)">阻尼</button><button id="powerLimit" title="推力限制（[ 降档，] 升档，点击循环）">100%</button></span></div>
     <nav id="commands" aria-label="飞行功能">
       <button id="deckButton" title="切断推力并离座漫游，已注液需回收 30 秒 (F4)">舱内</button>
+      <button id="trackButton" title="飞行指引 (5)，F2 查看遥测" aria-controls="trackPanel" aria-pressed="false">指引</button>
+      <button id="autoHeading" aria-pressed="false" aria-keyshortcuts="0" title="跟踪当前目标朝向，手动操舵接管 (0)"><span id="alignState">对齐</span> <i>0</i></button>
+      <button id="autopilot" aria-keyshortcuts="9" aria-controls="cruiseStrip" aria-pressed="false" title="自动巡航至当前目标 (9)"><span id="cruiseAction">巡航</span> <i>9</i></button>
       <button id="chartButton" title="太阳系星图与星门航线 (N)">航线</button>
       <button id="journalButton" title="调查日志与接收机 (J)">日志</button>
       <button id="forecastButton" title="黑洞星门轨道推演 (O)">推演</button>
@@ -58,6 +142,7 @@
       <div><span>MET</span> <b id="clockValue"></b><span id="operation"></span></div>
       <div><span id="orbitInfo"></span><span id="orbitData"></span></div>
       <div id="cameraMode"></div><div id="rotation"></div>
+      <div id="runtime"></div>
     </div>
     <div id="objective" class="extra"><span id="course"></span><span id="logCount"></span><div id="task"></div></div>
   </header>
@@ -77,8 +162,10 @@
         <nav id="targetMenu" hidden aria-label="选择本地目标">
           <button id="gateButton" data-mark="gate"><i>G</i>星门<span id="gateDestination"></span></button>
           <button id="probeButton" data-mark="probe"><i>T</i><span id="probeLabel"></span></button>
+          <button id="moonButton" data-mark="moon" aria-keyshortcuts="4" hidden><i>4</i>Luna　跟踪月球</button>
           <button id="ringButton" data-mark="ring" hidden><i>4</i>卡西尼缝</button>
           <button id="portButton" data-mark="port"><i>F</i>天枢</button>
+          <button id="facilityMenu"><i>N D</i>地月设施 ↗</button>
           <div id="sites" hidden>
             <button data-mark="relay"><i>1</i>中继台</button>
             <button data-mark="axis"><i>2</i>天线轴线</button>
@@ -153,10 +240,10 @@
 </section>
 <div id="journal" hidden>
   <section id="book" role="dialog" aria-modal="true" aria-labelledby="bookTitle" tabindex="-1">
-    <header><div><small>YX–07　 /　调查日志</small><h1 id="bookTitle">回声盲区</h1></div>
+    <header><div><small>FARSTAR　/　调查日志</small><h1 id="bookTitle">回声盲区</h1></div>
       <span id="bookStats"></span><button id="bookClose" aria-label="关闭日志">×</button></header>
     <div id="spread">
-      <section id="notes"><h2>天枢来电　/　03:17:42</h2>
+      <section id="notes"><h2>远星联合航行署　/　03:17:42</h2>
         <p>“远星 04 在黑洞轨道失联了。每隔 47 秒，天线前方就有一片星光熄灭。七号，请找到他们，把定位带回来。”</p>
         <div id="next"></div>
         <div id="entries"></div>
@@ -207,7 +294,7 @@
 </div>
 <section id="hangar" role="dialog" aria-modal="true" aria-label="天枢机库" hidden>
   <div id="fleetPanel">
-    <div class="bayCode">TIANSHU　 /　 BAY 03<span id="bayForm"></span></div>
+    <div class="bayCode">FARSTAR / BAY 03<span id="bayForm"></span></div>
     <h1>天枢机库</h1>
     <div id="fleet"></div>
     <div id="bayRole"></div>
@@ -215,6 +302,50 @@
   </div>
 </section>
 <div id="veil" hidden>
+  <section id="outpost" role="dialog" aria-modal="true" aria-labelledby="outpostTitle" hidden>
+    <header><div><small>FARSTAR / 天枢外勤</small><h1 id="outpostTitle">选择目的地</h1></div>
+      <div id="balance"></div><button id="portClose" aria-label="离开空间站">×</button></header>
+    <p id="tradeNote" role="status"></p>
+    <div id="offers"></div>
+    <div id="finds"><span>选星探索　·　实心可查看记录</span><div id="stamps"></div></div>
+    <div id="supplies"></div>
+    <footer id="portTip"></footer>
+  </section>
+  <section id="dispatch" role="dialog" aria-modal="true" aria-labelledby="dispatchTitle" hidden>
+    <header><span>天枢　 /　 搜救频道</span><button id="dispatchClose" aria-label="关闭搜救频道">×</button></header>
+    <div class="dispatchHeading"><h1 id="dispatchTitle">白鹭搜救</h1><span id="jobCount"></span></div>
+    <p>“天枢呼叫，白鹭号失联，艇上两人。”</p>
+    <div class="dispatchRows">
+      <button id="job0" data-job="0">
+        <svg viewBox="0 0 110 84" aria-hidden="true">
+          <path d="M0 64 Q39 40 110 58 M1 67 Q45 43 110 61" opacity=".46"/>
+          <g transform="rotate(20 53 41)"><ellipse cx="53" cy="41" rx="24" ry="34"/>
+          <ellipse cx="53" cy="41" rx="19" ry="28"/><path d="M53 4v11 M53 66v12 M27 41h8 M71 41h9"/></g>
+          <path class="line" d="M9 70L99 14 M86 14h13l-5 12"/>
+        </svg>
+        <span><strong>01　穿门急送</strong><small>穿过星门，把中继送到土星</small><small class="bonus"></small></span>
+        <b class="best"></b>
+      </button>
+      <button id="job1" data-job="1">
+        <svg viewBox="0 0 110 84" aria-hidden="true">
+          <g transform="rotate(-19 55 42)"><circle cx="55" cy="42" r="25"/>
+          <path d="M32 35C-32 44 14 57 77 51S115 35 78 35 M31 38C-18 44 19 52 74 48S107 39 79 38 M33 30C41 35 69 35 77 30 M37 24C43 28 66 28 73 24"/>
+          <path class="line" d="M4 28Q14 64 94 57l-7-5 M94 57l-8 6"/></g>
+        </svg>
+        <span><strong>02　贴环搜索</strong><small>压低环高，收齐呼救录音</small><small class="bonus"></small></span>
+        <b class="best"></b>
+      </button>
+      <button id="job2" data-job="2">
+        <svg viewBox="0 0 110 84" aria-hidden="true">
+          <g transform="rotate(26 55 42)"><path d="M45 14h20l14 31v20H31V45z M31 45h48 M31 50h48 M31 60h48 M40 65v5h30v-5 M41 25h28 M48 14V8h14v6"/>
+          <circle cx="55" cy="35" r="6"/><path class="line" d="M20 14h10 M20 14v10 M20 63v10h10 M80 73h10V63 M90 24V14H80"/></g>
+        </svg>
+        <span><strong>03　黑洞接应</strong><small>追上救生舱，投索接人</small><small class="bonus"></small></span>
+        <b class="best"></b>
+      </button>
+    </div>
+    <footer>任选一段开始。用当前飞船手动驾驶，超时也能完成。<br><span>1 – 3 选择行动　　Enter 继续　　Esc 返回</span></footer>
+  </section>
   <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
     <button id="closeBtn" aria-label="关闭">×</button>
     <div id="eyebrow">ORBITAL &nbsp; / &nbsp; 07</div>
@@ -230,8 +361,10 @@
       <div><span id="bayGuide">天枢机库 / 切换场推进</span><span><kbd>B</kbd><kbd>X</kbd></span></div>
       <div><span>角速度阻尼 / 推力减档、加档</span><span><kbd>Y</kbd><kbd>[</kbd><kbd>]</kbd></span></div>
       <div><span>土星近环港试飞</span><kbd>N 6 U K</kbd></div>
+      <div><span>地球附近跟踪月球 / 解除跟踪</span><span><kbd>4</kbd><kbd>0</kbd></span></div>
       <div><span>高速穿环 / 标记卡西尼缝</span><span><kbd>N 6 K</kbd><kbd>4</kbd></span></div>
       <div><span>大气层入气试飞</span><span><kbd>N</kbd><kbd>2–8</kbd><kbd>E</kbd></span></div>
+      <div><span>月轨星门附近　连接设备</span><kbd>G</kbd></div>
       <div><span>标记星门 / 卫星 / 天枢</span><span><kbd>G</kbd><kbd>T</kbd><kbd>F</kbd></span></div>
       <div><span>中继台 / 轴线 / 04</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
       <div><span>推进 / 反推</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
@@ -245,6 +378,10 @@
       <div class="titanOnly"><span>微调</span><kbd>Z</kbd></div>
       <div class="standardOnly"><span>左移 / 右移</span><span><kbd>A</kbd><kbd>D</kbd></span></div>
       <div class="standardOnly"><span>下降 / 上升</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
+      <div><span>对齐目标 / 解除</span><kbd>0</kbd></div>
+      <div><span>自动巡航 / 手动接管</span><kbd>9</kbd></div>
+      <div><span>巡航倍率 1–16×</span><kbd>8</kbd></div>
+      <div><span>地月设施导航</span><span><kbd>N</kbd><kbd>D</kbd></span></div>
       <div><span>备用转向</span><span>方向键 / 右键拖动</span></div>
       <div class="otherKeys"><span>滚转</span><span><kbd>,</kbd><kbd>.</kbd></span></div>
       <div class="standardOnly"><span>微调 / 加力</span><span><kbd>Z</kbd><kbd>Shift</kbd></span></div>
@@ -264,10 +401,15 @@
     </div>
     <div id="stats"></div>
     <div id="actions">
+      <button id="bankCargo" class="primary" hidden>返站结算</button>
+      <button id="answerSOS" hidden>回应求救</button>
+      <button id="continueJob" class="primary" hidden></button>
       <button id="resume" class="primary">继续飞行</button>
       <button id="archiveBtn">调查日志</button>
       <button id="routes">星门航线</button>
       <button id="chooseCraft" hidden>天枢机库</button>
+      <button id="workMenu" hidden>天枢外勤</button>
+      <button id="jobMenu" hidden>搜救行动</button>
       <button id="retryRing" hidden>重飞环隙</button>
       <button id="again">重新出航</button><button id="refuel" hidden>补给并离站</button>
       <button id="instructions">操作指南</button>

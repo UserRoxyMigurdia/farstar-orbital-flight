@@ -1,3 +1,5 @@
+import {moonWalk} from './eva-walk.js'
+import {liftSite} from './eva-lift.js'
 import {Vector3,MathUtils} from 'three'
 
 const {clamp,damp}=MathUtils
@@ -184,28 +186,68 @@ export function walker(){
   return {pose,held,reset,clear,look,stick,update,climb,ladderDistance}
 }
 
-export function deckWalk(close,audio,flight){
+export function deckWalk(close,audio,flight,pauseEVA){
   const by=id=>document.getElementById(id)
-  const w=walker(),ui=by('walk'),pad=by('walkPad'),knob=pad.firstElementChild
+  const cabin=walker()
+  let w=cabin,requestEVA=false,returnDeck=false
+  const ui=by('walk'),pad=by('walkPad'),knob=pad.firstElementChild
   const ladder=by('walkLadder'),guide=by('walkGuide'),back=by('walkBack')
   const cycle=by('walkRecovery'),level=by('returnTrack').firstElementChild
   const write=(el,value)=>{if(el.textContent!==value)el.textContent=value}
-  let drag=null,finger=null,waiting=false
+  const help=by('walkHelp'),cabinHelp=help.textContent,hatch=by('walkHatch'),actions=by('evaActions')
+  const jet=by('walkJet'),gauge=jet.querySelector('b'),trigger=by('walkJump')
+  const paused=()=>!by('evaPause').hidden
+  let drag=null,finger=null,jetFinger=null,waiting=false
   function clear(){
-    w.clear();drag=finger=null
+    w.clear();drag=finger=jetFinger=null
     knob.style.transform=''
   }
   function camera(){
     by('walkView').textContent=w.pose.first?'跟随视角':'第一人称'
   }
   function swap(){w.pose.first=!w.pose.first;camera()}
+  function enterMoon(){
+    if(!flight.landed||waiting||w.pose.outside||w.pose.climb||w.pose.upper)return
+    clear()
+    w=moonWalk(flight,liftSite(flight))
+    requestEVA=false
+    ui.classList.add('surface')
+    hatch.hidden=true
+    ui.setAttribute('aria-label','月面行走')
+    by('walkRun').setAttribute('aria-pressed','false')
+    help.textContent='W A S D　行走 / 喷射转向　　Shift　快走　　空格　助跳 · 长按喷射 · 下落再按住减速　　E　回舱　　C　视角　　H　隐藏　　P　暂停'
+    camera()
+    audio.latch()
+  }
+  function cabinUI(){
+    ui.classList.remove('surface','riding')
+    actions.hidden=jet.hidden=true
+    ui.setAttribute('aria-label','指挥舱漫游')
+    by('evaPause').hidden=true
+    back.title='返回驾驶 (F4 / Esc)'
+    help.textContent=cabinHelp
+    camera()
+  }
   function ascend(){
-    if(waiting||!w.climb())return
+    if(waiting)return
+    if(w.pose.outside){
+      if(w.board())audio.latch()
+      return
+    }
+    if(flight.landed&&!w.pose.upper&&w.pose.z>deck.aft-2.6&&Math.abs(w.pose.x)<1.65){
+      enterMoon()
+      return
+    }
+    if(!w.climb())return
     clear()
     audio.click(410,.09)
   }
-  function open(time){
-    w.reset();camera()
+  function open(time,outside=false){
+    w=cabin
+    w.reset()
+    requestEVA=outside
+    returnDeck=!outside
+    cabinUI()
     ui.classList.remove('clean')
     ui.hidden=false
     waiting=!!flight.helm.recovery
@@ -213,30 +255,76 @@ export function deckWalk(close,audio,flight){
   }
   function exit(){
     clear()
+    requestEVA=false
     ui.hidden=true
+    w=cabin
+    cabinUI()
     close()
+  }
+  function goBack(){
+    if(w.pose.outside)ascend()
+    else exit()
+  }
+  function suspend(){
+    if(!w.pose.outside||paused())return
+    clear()
+    by('evaPause').hidden=false
+    pauseEVA(true)
+  }
+  function resume(){
+    if(!paused())return
+    by('evaPause').hidden=true
+    pauseEVA(false)
+  }
+  function toggleRun(){
+    if(!w.pose.outside)return
+    w.pose.jog=!w.pose.jog
+    by('walkRun').setAttribute('aria-pressed',String(w.pose.jog))
   }
   function down(e){
     if(e.code==='Tab'||e.target.tagName==='BUTTON'&&['Space','Enter'].includes(e.code))return
     e.preventDefault()
+    if(paused()){
+      if(!e.repeat&&['Escape','KeyP'].includes(e.code))resume()
+      return
+    }
     if(e.repeat||waiting&&!['Escape','F4'].includes(e.code))return
     switch(e.code){
-      case 'Escape':case 'F4':exit();break
+      case 'Escape':case 'F4':goBack();break
+      case 'KeyB':w.pose.outside?ascend():enterMoon();break
+      case 'Space':w.held.add('Space');w.jump?.();break
+      case 'KeyP':suspend();break
       case 'KeyH':ui.classList.toggle('clean');break
       case 'KeyC':swap();break
       case 'KeyE':ascend();break
       default:w.held.add(e.code)
     }
   }
+  // Keep a separate captured pointer so the other thumb can vector the jet.
+  trigger.addEventListener('pointerdown',e=>{
+    if(paused()||jetFinger!==null||e.button!==0)return
+    e.preventDefault()
+    jetFinger=e.pointerId
+    trigger.setPointerCapture(jetFinger)
+    w.held.add('JetTouch')
+    w.jump?.()
+  })
+  trigger.addEventListener('lostpointercapture',e=>{
+    if(e.pointerId!==jetFinger)return
+    jetFinger=null
+    w.held.delete('JetTouch')
+  })
+  trigger.addEventListener('click',e=>{if(!e.detail&&!paused())w.jump?.()})
   // Mobile browsers can suppress the synthetic click following a two-finger
   // gesture. Handle a direct tap even while the other thumb holds the pad.
-  for(const [id,action] of [['walkView',swap],['walkBack',exit],['walkLadder',ascend]]){
+  for(const [id,action] of [['walkView',swap],['walkBack',goBack],['walkLadder',ascend],
+    ['walkHatch',enterMoon],['walkRun',toggleRun],['resumeEVA',resume]]){
     const button=by(id)
     button.addEventListener('touchstart',e=>{
       e.preventDefault()
       action()
     },{passive:false})
-    button.addEventListener('click',action)
+    button.addEventListener('click',()=>{button.blur();action()})
   }
   function padMove(e){
     const rect=pad.getBoundingClientRect(),radius=rect.width*.36
@@ -246,7 +334,7 @@ export function deckWalk(close,audio,flight){
     w.stick(x/radius,y/radius)
   }
   ui.addEventListener('pointerdown',e=>{
-    if(waiting||e.button!==0||e.target.closest('button'))return
+    if(waiting||paused()||e.button!==0||e.target.closest('button'))return
     e.preventDefault()
     if(pad.contains(e.target)&&finger===null){
       finger=e.pointerId
@@ -265,18 +353,66 @@ export function deckWalk(close,audio,flight){
     if(finger===e.pointerId){finger=null;knob.style.transform='';w.stick(0,0)}
     if(drag?.id===e.pointerId)drag=null
   })
+  function outdoors(dt,time){
+    const p=w.pose,before=p.stage,foot=p.foot
+    p.aspect=innerWidth/innerHeight
+    if(!paused())w.update(dt)
+    if(p.stage==='inside'){
+      audio.latch()
+      if(!returnDeck){exit();return}
+      clear()
+      w=cabin
+      w.reset()
+      Object.assign(w.pose,{x:0,z:deck.aft-1.37,yaw:0,facing:Math.PI})
+      cabinUI()
+      update(0,time)
+      return
+    }
+    if(p.stage!==before)audio.latch()
+    if(p.foot!==foot&&!document.hidden&&document.hasFocus())audio.surfaceStep?.(p.foot,p.land)
+    const walking=p.stage==='walk'
+    ui.classList.toggle('riding',!walking)
+    actions.hidden=jet.hidden=!walking
+    if(walking){
+      const gap=Math.max(0,p.floor-p.groundHeight),fall=p.airborne&&p.vy<0
+      jet.classList.toggle('active',p.thrust>0)
+      gauge.style.transform='scaleX('+p.pressure+')'
+      write(by('walkPressure'),Math.round(100*p.pressure)+'%')
+      write(by('walkJetState'),p.thrust?(p.braking?'减速':'喷射'):!p.airborne&&p.pressure<1?'回充':'背包')
+      write(by('walkAltitude'),p.airborne?'离地 '+gap.toFixed(1)+' m   '+(fall?'↓ ':'↑ ')+Math.abs(p.vy).toFixed(1)+' m/s':'')
+      write(trigger,fall?'按住减速':'按住喷射')
+      const active=String(p.thrust>0)
+      if(trigger.getAttribute('aria-pressed')!==active)trigger.setAttribute('aria-pressed',active)
+    }
+    write(by('walkShip'),flight.callsign+'　/　EVA')
+    write(by('walkState'),walking?(flight.landed.pad&&Math.hypot(p.x,p.z)<450?'千帆　月面':'Luna　月面'):
+      p.stage==='lower'?(p.travel<.7?'气闸泄压':'升降台下降'):'气闸回收')
+    write(by('walkTime'),'MET '+time)
+    write(by('walkSpeed'),walking?Math.hypot(p.vx,p.vz,p.vy).toFixed(1)+' m/s':Math.max(0,p.height-p.base).toFixed(1)+' m')
+    write(back,p.canBoard?'返回飞船':'朝向气闸')
+    back.title=p.canBoard?'登台返回 (E)':'转向升降台 (E)'
+    ladder.hidden=!p.canBoard
+    write(ladder,'登台回舱')
+    guide.hidden=p.canBoard
+    const angle=Math.round(p.bearing*180/Math.PI)
+    const arrow=Math.abs(angle)<6?'↑':angle>0?'←':'→'
+    write(guide,walking?arrow+'　气闸　'+p.range.toFixed(1)+' m':p.stage==='board'?'收回升降台　·　舱内复压':'气闸 02　·　月面转运')
+  }
   function update(dt,time){
+    if(w.pose.outside)return outdoors(dt,time)
     const {helm,air,speed,arrival}=flight,p=w.pose
     const pending=helm.recovery>0
     write(by('walkState'),arrival?'穿越星门':air?air.profile.name+'入气　'+air.height.toFixed(1)+' km':
-      flight.started?'惯性滑行':'出航待命')
+      flight.landed?'月面停泊':flight.started?'惯性滑行':'出航待命')
     write(by('walkTime'),'MET '+time)
-    write(by('walkSpeed'),speed<1000?speed.toFixed(2)+' m/s':(speed/1000).toFixed(2)+' km/s')
+    write(by('walkSpeed'),flight.landed?'0.00 m/s':speed<1000?speed.toFixed(2)+' m/s':(speed/1000).toFixed(2)+' km/s')
     ui.classList.toggle('unsafe',!!air)
     ui.classList.toggle('recovering',pending)
     cycle.hidden=!pending
     by('walkView').hidden=pending
+    hatch.hidden=pending||!flight.landed||!!p.climb||p.upper
     if(pending){
+      write(by('returnHint'),flight.landed?'月面停泊　·　解锁后离座':'主驱断电　·　保持滑行　·　解锁后离座')
       write(by('walkShip'),flight.callsign+'　/　驾驶位')
       write(by('returnPhase'),helm.recovery>2?'缓冲液回收':'约束锁释放')
       write(by('returnTime'),'00:'+String(Math.ceil(helm.recovery-1e-7)).padStart(2,'0'))
@@ -285,6 +421,10 @@ export function deckWalk(close,audio,flight){
       return
     }
     if(waiting){clear();waiting=false;audio.latch()}
+    if(requestEVA){
+      enterMoon()
+      if(w.pose.outside)return outdoors(0,time)
+    }
     write(back,'返回驾驶')
     const step=Math.floor(p.distance/stepLength),rung=Math.floor(p.rung)
     p.aspect=innerWidth/innerHeight
@@ -300,6 +440,13 @@ export function deckWalk(close,audio,flight){
     write(guide,p.climb?(p.climb.down?'下降至主甲板':'攀升至检修廊'):
       (p.upper?'下层':'上层')+'检修梯　'+distance.toFixed(1)+' m')
     write(ladder,p.upper?'↓　返回主甲板':'↑　登上检修廊')
+    if(flight.landed&&!p.upper&&!p.climb){
+      const range=Math.hypot(p.x,deck.aft-.74-p.z)
+      if(p.z>deck.aft-2.6&&Math.abs(p.x)<1.65){
+        ladder.hidden=false;guide.hidden=true
+        write(ladder,'气闸　·　月面出舱')
+      }else if(ladder.hidden)write(guide,'尾部气闸　'+range.toFixed(1)+' m　·　B 出舱')
+    }
   }
-  return {open,exit,down,up:key=>w.held.delete(key),clear,pose:w.pose,update}
+  return {open,exit,down,up:key=>w.held.delete(key),clear,get pose(){return w.pose},update,suspend}
 }

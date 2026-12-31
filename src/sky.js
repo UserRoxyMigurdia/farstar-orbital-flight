@@ -1,11 +1,18 @@
+import {seleneOpening} from './lunar-gate-glsl.js'
+import {gateSite,linkProgress} from './selene.js'
+import {lunarRotation} from './lunar.js'
 import {earthMoon,frameRotation,sunDirection} from './solar.js'
 import {solarUniforms,solarGLSL} from './solar-light.js'
+import {earthShader} from './earth-glsl.js'
+import {surfaceShader} from './surface-glsl.js'
+import {surfaceStream} from './surface-stream.js'
 import {makeGas} from './accretion.js'
 import {entrySky,entryShader} from './entry-sky.js'
 import {holeOrbit,beta,gamma,period as gatePeriod,radial as orbitOut,prograde,shadow,diskInner,diskOuter,diskAt,orbitMatrix} from './blackhole.js'
 import * as T from 'three'
 import {earthRadius,radial,axis,up,rate,portalRadius,gateCenter,earthExit} from './flight.js'
 import {preparePlanets,planetShader} from './planets.js'
+import {worlds} from './system.js'
 import {lensing,turbulence} from './lensing.js'
 import {densityVolume} from './abyss.js'
 import {beam,period} from './survey.js'
@@ -13,6 +20,9 @@ import day from '../assets/day.jpg'
 import clouds from '../assets/cloud.jpg'
 import night from '../assets/night.jpg'
 import moon from '../assets/moon.jpg'
+import survey from '../assets/lunaSurvey.png'
+import ejecta from '../assets/lunaEjecta.png'
+import {lunarOrbit,lunarMaps} from './lunar-detail.js'
 import stars from '../assets/stars.jpg'
 import mercury from '../assets/mercury.jpg'
 import venus from '../assets/venus.jpg'
@@ -31,11 +41,12 @@ varying vec2 coords;
 uniform sampler2D earthDay, earthNight, cloudMap, moonMap, starMap;
 uniform vec3 toSun, toMoon, radial;
 uniform vec3 passes[2];
-uniform mat3 earthRotation, toSpace, cameraRotation;
+uniform mat3 moonRotation, earthRotation, toSpace, cameraRotation;
 uniform vec2 frame;
 uniform float clock,moonSize;
 vec2 spherical(vec3 v){
- return vec2(atan(v.z,v.x)*.15915494+.5,asin(clamp(v.y,-1.,1.))*.31830989+.5);
+ float lon=dot(v.xz,v.xz)<1.e-14?0.:atan(v.z,v.x);
+ return vec2(lon*.15915494+.5,asin(clamp(v.y,-1.,1.))*.31830989+.5);
 }
 float hash(vec2 p) {
  vec3 v=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
@@ -46,6 +57,7 @@ float noise(vec2 p){
  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
+`+surfaceShader+lunarOrbit+/*glsl*/`
 vec3 stellar(vec2 co,float count,float threshold,float scale){
  vec2 uv=co*count, id=floor(uv);
  vec2 p=fract(uv)-.12-.76*vec2(hash(id+5.3),hash(id-7.1));
@@ -75,73 +87,18 @@ vec3 space(vec3 rd) {
  if(md>0.&&md*md>1.-moonSize*moonSize-.00001){
    vec3 p=rd*md-toMoon;
    float z=moonSize*moonSize-dot(p,p);
-   float alpha=smoothstep(-.000006,.000006,z);
+   float edge=max(1.e-10,moonSize*min(.22*moonSize,scenePixel()));
+   float alpha=smoothstep(-edge,edge,z);
    vec3 n=normalize(p-rd*sqrt(max(z,0.)));
-   float l=dot(n,toSun);
-   float m=texture2D(moonMap,spherical(n.zxy)).r;
-   vec3 moonColor=vec3(.026,.033,.044)+vec3(.1,.13,.17)*m
-    +vec3(1.,.957,.88)*m*1.74*pow(max(0.,l),.52);
+   vec3 rock=moonRotation*n;
+   float m=globeMap(moonMap,spherical(rock)).r;
+   if(alpha>.5)occluded=true;
+   vec3 moonColor=orbitalMoon(rock,moonRotation*toSun,m,moonSize);
    bg=mix(bg,moonColor,alpha);
  }
  return bg;
 }
-vec3 earth(vec3 n,float mu,float sunDot,float fresnel,vec3 cloudN){
- vec3 g=earthRotation*n;
- vec3 sun=earthRotation*toSun;
- vec2 uv=spherical(g);
- // High clouds use their own shell intersection for parallax. The lower
- // cloud shadows move with the same wind and are projected toward the sun.
- vec2 wind=clock*vec2(.00000079+.00000057*sin(g.y*27.),.00000014);
- vec2 cloudUV=spherical(earthRotation*cloudN)+wind;
- vec2 offset=spherical(normalize(g+.0013*sun))-uv;
- float high=texture2D(cloudMap,cloudUV).r;
- float low=texture2D(cloudMap,uv+wind+offset/max(.18,sunDot)).r;
- float edge=high-texture2D(cloudMap,cloudUV+offset).r;
- vec3 terrain=texture2D(earthDay,uv).rgb;
- float ocean=smoothstep(.018,.085,terrain.b-terrain.r);
- terrain=mix(terrain*vec3(.93,.98,1.07),vec3(.025,.113,.215)+terrain*.44,ocean);
- // Add fine relief once a day-map texel spans several pixels. Evaluate the
- // relief on rotating ground coordinates so changing FOV only changes LOD.
- float footprint=length(n-radial)*6371.*frame.y*.00135/max(.15,mu);
- float detail=1.-smoothstep(.12,1.3,footprint);
- if(detail>0.){
-   vec2 field=uv*vec2(18432.,9216.);
-   float ridges=abs(noise(field)*2.-1.);
-   float slope=noise(field*3.4+ridges*1.5)-.5;
-   float granular=(noise(field*10.)-.5)*(1.-smoothstep(.045,.27,footprint));
-   vec3 rock=vec3(.15,.146,.108)*max(0.,ridges+.4*slope-.64)*detail;
-   terrain=mix(terrain*(1.+detail*(.35*slope+.26*granular))+rock,terrain,ocean);
-   ocean*=1.+detail*(.41*slope+.25*granular);
- }
- vec3 cities=texture2D(earthNight,uv).rgb;
- float cirrus=texture2D(cloudMap,cloudUV*5.+.17+wind*2.).r;
- float wisps=texture2D(cloudMap,cloudUV*18.+.5-wind*5.).r;
- vec2 q=cloudUV*vec2(9800.,7200.);
- vec2 curl=vec2(noise(q*.073),noise(q*.089+.76));
- float fractal=.58*noise(q+curl*3.)+.3*noise(q*2.63+curl*8.)+.12*noise(q*6.1);
- high=clamp(high*(.38+.71*cirrus+.95*wisps+.91*fractal)+pow(cirrus,1.72)*.34,0.,1.);
- float dif=max(0.,sunDot);
- float lit=smoothstep(-.10,.16,sunDot);
- float golden=exp(-abs(sunDot)*10.);
- vec3 sunTint=mix(vec3(.98,.99,1.),vec3(1.2,.62,.315),golden);
- vec3 direct=(.56+sqrt(dif)*.8)*sunTint*lit;
- vec3 bounce=vec3(.079,.122,.182)+lit*vec3(.02,.06,.12);
- float highlight=pow(max(0.,fresnel),90.)*ocean;
- vec3 base=terrain*(bounce+direct*(1.-low*.66));
- base+=highlight*sunTint*lit*1.24;
- vec2 block=uv*vec2(41000.,23700.);
- float urban=noise(block*.36)*.42+.58*noise(block);
- float city=smoothstep(.36,.88,urban);
- base+=vec3(1.41,.962,.68)*cities*(.24+2.8*city*city)*pow(1.-lit,2.)*(1.-high*.76);
- vec3 vapour=(.89+clamp(edge,-.32,.27)+.36*(wisps-.18)+.22*(fractal-.5))*(direct+bounce);
- vec3 result=mix(base,vapour,high*.94);
- float grazing=pow(clamp(1.-mu,0.,1.),3.);
- vec3 haze=mix(vec3(.01,.076,.215),vec3(.067,.311,.681),lit);
- result=mix(result,haze*1.16+lit*vec3(.24,.215,.139),grazing*.77);
- result+=haze*(.088+grazing*.31);
- result+=vec3(.205,.32,.41)*pow(1.-mu,9.)*(.38+.78*lit);
- return result;
-}
+`+earthShader+/*glsl*/`
 // Sample the sparse emission layer at 98–182 km. Along a given field line
 // the green edge sits below the dim upper red fringe, with no surface glow.
 vec3 airglow(vec3 rd,float b,float disc){
@@ -168,6 +125,7 @@ vec3 airglow(vec3 rd,float b,float disc){
 vec3 earthSky(vec3 rd){
  float b=dot(radial,rd);
  float h=max(0.,dot(radial,radial)-1.);
+ limbElevation=(b+sqrt(h))/length(radial);
  // The point-to-ray distance keeps the limb stable hundreds of radii out.
  vec3 impact=cross(radial,rd);
  float disc=1.-dot(impact,impact);
@@ -178,21 +136,23 @@ vec3 earthSky(vec3 rd){
  float visible=1.;
  if(altitude>0.){
     vec3 n=normalize(radial+rd*(-b-sqrt(max(0.,disc))));
-    vec3 cloudN=normalize(radial+rd*(-b-sqrt(max(0.,disc+.00314))));
-    rgb=earth(n,clamp(-dot(n,rd),0.,1.),dot(n,toSun),dot(reflect(rd,n),toSun),cloudN);
+    rgb=earth(n,rd,clamp(-dot(n,rd),0.,1.),dot(n,toSun),dot(reflect(rd,n),toSun));
     visible=0.;occluded=true;
  }else{
     rgb=space(rd);
+    if(occluded)visible=0.;
  }
  float lit=smoothstep(-.19,.23,dot(normalize(radial+rd*sqrt(h)),toSun));
  float above=min(0.,altitude);
  float atm=exp(above*72.);
  float rim=exp(-abs(altitude)*420.);
  vec3 skyTint=mix(vec3(.008,.093,.338),vec3(.094,.421,.97),lit);
- if(altitude<=0.)rgb=rgb*(1.-atm*.84)+skyTint*(atm+.14*exp(above*22.));
- rgb+=vec3(.31,.55,.85)*rim*(.51+.26*lit);
- rgb+=vec3(1.,.56,.23)*exp(-abs(altitude)*49.)*exp(-r*3.)*.79;
- rgb+=airglow(rd,b,disc);
+ vec3 air=vec3(.31,.55,.85)*rim*(.51+.26*lit);
+ air+=vec3(1.,.56,.23)*exp(-abs(altitude)*49.)*exp(-r*3.)*.79;
+ air+=airglow(rd,b,disc);
+ // Apply the shoulder only to Earth's radiance, never to the Moon behind it.
+ if(altitude>0.)rgb=earthHighlights(rgb+air);
+ else rgb=rgb*(1.-atm*.84)+earthHighlights(air+skyTint*(atm+.14*exp(above*22.)));
  // Forward scattering and solar disk, expressed in angular units.
  vec3 local=(rd-toSun)*cameraRotation;
  float ang=atan(local.y,local.x);
@@ -258,8 +218,26 @@ export async function makeSky(scene,renderer,stationTexture){
     t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
     return t
   }))
-  const u={moonSize:{value:.0045}}
+  const u={selenePhase:{value:-2},moonRotation:{value:new T.Matrix3()},moonSize:{value:.0045}}
+  Object.assign(u,lunarMaps)
+  // Warm both maps on the approach, well before their first visible mip.
+  // A failed transfer still leaves the spherical Moon and live grid usable.
+  let request,loadedAt
+  function prepareMoon(){
+    request??=Promise.all([survey,ejecta].map(url=>loader.loadAsync(url))).then(([field,rocks])=>{
+      for(const map of [field,rocks]){
+        map.flipY=false
+        map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
+        if(map===rocks)map.wrapS=map.wrapT=T.RepeatWrapping
+        renderer.initTexture(map)
+      }
+      u.lunaSurvey.value=field
+      u.lunaEjecta.value=rocks
+      loadedAt=performance.now()
+    }).catch(()=>{request=null})
+  }
   const solar=solarUniforms(u),entry=entrySky(u)
+  const detail=surfaceStream(u,matchMedia('(pointer: coarse)').matches?256:512)
   const planetary=await preparePlanets(u,loader,renderer,limit,{mercury,venus,mars,jupiter,saturn,uranus,neptune,rings})
   const horizontal=V().crossVectors(beam,V(0,1,0)).normalize()
   const vertical=V().crossVectors(horizontal,beam)
@@ -293,17 +271,19 @@ export async function makeSky(scene,renderer,stationTexture){
   const m=new T.Matrix4()
   // Align the orbital ground track with a mid-latitude region of Earth.
   const mapFrame=new T.Matrix4().makeRotationFromEuler(new T.Euler(.6,.15,.25,'YXZ'))
-  function draw(camera,flight,timeVisual){
+  function draw(camera,flight,timeVisual,gateState,address){
     const time=flight.orbitTime
     camera.updateMatrixWorld()
     const size=Math.tan(camera.fov*Math.PI/360)
     u.frame.value.set(size*camera.aspect,size)
     u.clock.value=time
     const near=solar(flight,camera)
-    planetary.update(flight,camera,near)
+    planetary.update(flight,camera,near,address)
+    detail.update(flight,camera,near,timeVisual,2*size/Math.max(1,renderer.domElement.height))
     entry(flight,camera)
-    u.gateRadius.value=flight.aperture||1
-    mask.scale.setScalar(flight.world.scale)
+    const phase=u.selenePhase.value=gateState?linkProgress(flight):-2
+    u.gateRadius.value=gateState?gateSite.opening:flight.aperture||1
+    mask.scale.setScalar(gateState?gateSite.opening/portalRadius*seleneOpening(phase):flight.world.scale)
     u.animation.value=timeVisual
     u.orbitTurns.value=(time%gatePeriod)/gatePeriod
     u.holeFrame.value.setFromMatrix4(orbitMatrix(time,m))
@@ -314,21 +294,37 @@ export async function makeSky(scene,renderer,stationTexture){
     u.deep.value=flight.deep&&!flight.preview?1:0
     u.phase.value=flight.passageTime
     u.aperture.value=flight.field
-    mask.position.copy(flight.gate).sub(flight.p)
-    mask.visible=!flight.solar&&flight.field<.74&&flight.arrival===0
-    if(flight.low)mask.quaternion.copy(flight.port.q)
-    else mask.quaternion.setFromUnitVectors(forward,flight.normal)
+    mask.position.copy(gateState?.p??flight.gate).sub(flight.p)
+    mask.visible=!flight.solar&&flight.field<.74&&flight.arrival===0&&mask.scale.x>0
     u.gatePos.value.copy(mask.position).sub(camera.position)
-    u.gateNormal.value.copy(flight.normal)
-    u.gateRight.value.crossVectors(V(0,1,0),flight.normal).normalize()
-    u.gateUp.value.crossVectors(flight.normal,u.gateRight.value)
+    if(gateState){
+      mask.quaternion.copy(gateState.q)
+      u.gateNormal.value.copy(forward).applyQuaternion(gateState.q)
+      u.gateRight.value.set(1,0,0).applyQuaternion(gateState.q)
+      u.gateUp.value.set(0,1,0).applyQuaternion(gateState.q)
+    }else{
+      if(flight.low)mask.quaternion.copy(flight.port.q)
+      else mask.quaternion.setFromUnitVectors(forward,flight.normal)
+      u.gateNormal.value.copy(flight.normal)
+      u.gateRight.value.crossVectors(V(0,1,0),flight.normal).normalize()
+      u.gateUp.value.crossVectors(flight.normal,u.gateRight.value)
+    }
     const inbound=near?.id==='earth'&&near.blend>0
     if(inbound)u.toSun.value.copy(u.solarDisc.value).applyQuaternion(frameRotation('earth',time).invert())
     else if(flight.body==='earth')u.toSun.value.copy(u.solarDisc.value)
     else u.toSun.value.copy(sunDirection('earth',time))
     const eye=inbound?near.eye:flight.body==='earth'?flight.p.clone().add(camera.position):earthExit
     const relative=earthMoon(time).p.sub(eye)
-    u.moonSize.value=Math.min(.99999,1737400/relative.length())
+    // The low-altitude grid supplies the true silhouette. Lower the far
+    // background shell below its valleys instead of filling them with a
+    // second, perfectly smooth horizon at the mean radius.
+    const distance=relative.length()
+    if(distance<42000000||flight.autopilot&&flight.mark==='qianfan')prepareMoon()
+    if(loadedAt!==undefined&&u.lunaDetail.value<1)
+      u.lunaDetail.value=T.MathUtils.smoothstep(performance.now()-loadedAt,0,380)
+    const relief=1-T.MathUtils.smoothstep(distance-1737400,6500,18000)
+    u.moonSize.value=Math.min(.9999999,(1737400-5000*relief)/distance)
+    u.moonRotation.value.setFromMatrix4(m.makeRotationFromQuaternion(lunarRotation(time).invert()))
     u.toMoon.value.copy(relative).normalize()
     u.passes.value[0].set(-.39,.164,-1).normalize().applyAxisAngle(up,-.0116*time)
     u.passes.value[1].set(.237,-.092,-1).normalize().applyAxisAngle(axis,.0058*time)
@@ -394,6 +390,12 @@ export async function makeSky(scene,renderer,stationTexture){
     renderer.setRenderTarget(null)
     surface.material=optics
   }
-  draw.load=planetary.load
+  draw.load=(id,{entry=false}={})=>{
+    const ready=planetary.load(id)
+    return entry?Promise.all([ready,detail.prepare(worlds[id].index)]):ready
+  }
+  draw.prepareMoon=prepareMoon
+  draw.moonMap=u.moonMap.value
+  draw.detailReady=detail.ready
   return draw
 }

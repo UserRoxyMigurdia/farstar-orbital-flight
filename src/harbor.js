@@ -22,11 +22,11 @@ export function harbor(t){
   return {p,v,q,normal,exit:state.p,velocity:state.v,omega}
 }
 export const fleet={
-  keel:{id:'YX-08',name:'鹰隼',role:'环形场驱 · 可调推力 · 六轴姿控'},
+  keel:{id:'YX-08',name:'Kestrel',alias:'鹰隼',role:'环形场驱 · 可调推力 · 六轴姿控'},
   falcon:{id:'YX-07S',name:'游隼',role:'双发快艇 · 场推进 · 传统操纵'},
   transport:{id:'YX-07',name:'远星七号',role:'轨道运输艇 · 常规推进 · 传统操纵'},
   heavy:{id:'YX-12',name:'玄鲸',role:'重型远航舰 · 全员抗压 · 超高速推进'},
-  sail:{id:'YX-05',name:'日晷',role:'张弦光帆 · 常规推进 · 手动收展'},
-  torch:{id:'YX-06',name:'长炬',role:'反应堆长桁架 · 大储量 · 低推重比'},
+  sail:{id:'YX-05',name:'Ombra',alias:'日晷',role:'张弦光帆 · 常规推进 · 手动收展'},
+  torch:{id:'YX-06',name:'Lumen',alias:'长炬',role:'反应堆长桁架 · 大储量 · 低推重比'},
   ...prototypes
 }

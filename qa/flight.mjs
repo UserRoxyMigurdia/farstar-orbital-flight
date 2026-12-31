@@ -3,12 +3,13 @@ import {runKeel as run} from './browser.mjs'
 import {dock as direct} from './keel-inputs.mjs'
 await run(async({p,key,click,ticks,play,shot,connect,mark,val,region})=>{
   await shot('ready')
-  for(const id of ['axes','task','targetMenu','cameraMode','scienceName','measurement','deltaV']){
+  for(const id of ['axes','task','targetMenu','cameraMode','runtime','scienceName','measurement','deltaV']){
     assert.ok(await p.locator('#'+id).isHidden(),id)
   }
   for(const id of ['velocity','closure','distance','fuel'])assert.ok(await p.locator('#'+id).isVisible(),id)
   await key('F2');await ticks(1)
-  for(const id of ['axes','task','deltaV','referenceFrame'])assert.ok(await p.locator('#'+id).isVisible(),id)
+  for(const id of ['axes','task','deltaV','referenceFrame','runtime'])assert.ok(await p.locator('#'+id).isVisible(),id)
+  assert.match(await val('runtime'),/独立物理 120 Hz/)
   await shot('detail')
   await click('#telemetryButton');await ticks(1)
   assert.ok(await p.locator('#axes').isHidden())
@@ -48,6 +49,7 @@ await run(async({p,key,click,ticks,play,shot,connect,mark,val,region})=>{
   await key('r')
   await mark('port')
   await key('c')
+  await key('[') // recorded at 91 kN
   await play(direct.slice(0,-1))
   assert.ok(await p.locator('#veil').isHidden())
   assert.ok(await p.locator('#axes').isVisible())

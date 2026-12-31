@@ -59,3 +59,54 @@
   #entryTrial{padding:7px 10px;font-size:12px}
   #entryTrial i{display:none}
 }
+
+/* Earth facilities share the chart's route strip, facts and keyboard controls. */
+#facilityTab{border:1px solid #93b6b486;color:#b4dcd8;padding:9px 12px;white-space:nowrap;letter-spacing:.06em}
+#facilityTab:hover,#facilityTab[aria-pressed=true]{color:#eef5ef;border-color:#bcddd4}
+#facilityTab i,#navigator.facilities #navActions i{margin-left:7px;font:12px var(--mono)}
+#navigator.facilities #destinations{grid-template-rows:repeat(7,1fr)}
+#navigator.facilities #destinations canvas{width:55px}
+#navigator.facilities #illustration{min-height:clamp(185px,34dvh,310px);background:radial-gradient(ellipse at 56% 50%,#212f3b,#060a0e 82%)}
+#navigator.facilities #facilityFollow{order:1}
+#navigator.facilities #facilityCruise{background:#d4e7e2;color:#0c171a;order:2}
+#navigator.facilities #facilityCruise:hover{background:#f0faf8}
+#navigator.facilities #navActions #navHint{flex-basis:100%}
+#navigator.facilities #navActions button{padding-inline:12px}
+#navigator.facilities #navActions{align-items:center}
+#navigator.facilities #navFacts b{font-size:clamp(13px,1.2vw,17px)}
+@media(max-width:885px),(pointer:coarse){
+  #console header{gap:9px}
+  #facilityTab{padding:8px;font-size:12px}
+  #facilityTab i,#navigator.facilities #navActions i{display:none}
+  #navigator.facilities #destinations button{padding-inline:10px}
+}
+@media(max-width:745px) and (min-height:568px),(max-width:549px){
+  #navigator.facilities #destinations{grid-template:1fr/repeat(7,minmax(0,1fr))}
+  #navigator.facilities #destinations button{flex-direction:column;gap:6px;padding:9px 0}
+  #navigator.facilities #destinations canvas{width:min(12vw,68px)}
+  #navigator.facilities #destinations button[aria-pressed=true]{box-shadow:inset 0 -2px #aee2db}
+}
+@media(max-width:745px){
+  #navStatus{display:none}
+  #solarMode{margin-left:auto}
+  #navigator.facilities #navActions button{flex-grow:1}
+  #navigator.facilities #navActions button i{display:none}
+  #navigator.facilities #navFacts b{font-size:clamp(11px,3vw,14px)}
+}
+@media(max-height:567px) and (min-width:550px){
+  #facilityTab{padding-block:5px}
+  #navigator.facilities #illustration{min-height:clamp(79px,calc(100dvh - 248px),142px)}
+  #navigator.facilities #destinations canvas{width:44px}
+}
+@media(max-width:420px){
+  #console header{padding-inline:8px 4px}
+  #facilityTab,#solarMode,#console #navDetails{padding-inline:6px}
+  #shipName{display:none}
+  #navTitle{white-space:nowrap;letter-spacing:.06em!important}
+  #navClose{padding-inline:4px}
+}
+@media(max-width:355px){
+  #console #navTitle{font-size:14px;letter-spacing:0}
+  #navigator.facilities #navActions button{padding-inline:4px!important}
+  #facilityTab,#solarMode,#console #navDetails{padding-inline:4px;letter-spacing:0}
+}

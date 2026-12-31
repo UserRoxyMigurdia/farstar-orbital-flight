@@ -24,6 +24,7 @@ export async function solarTour(page,fps,capture,full=true){
     if(n%step)await skip(n%step)
   }
   await key('b');await key('2');await key('Enter')
+  await key('[')
   if(full)await key('t')
   await record(300,full?worlds.earth:null)
   for(const [leg,tape] of Object.entries(full?solar:travel)){

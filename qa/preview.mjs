@@ -1,6 +1,7 @@
 // Capture the unmodified offline game's WebGL canvas at fixed time steps.
 // Deliver frames and render the game's Web Audio graph on the same clock.
 import {chromium} from 'playwright'
+import {freezeHeartbeat} from './worker-clock.mjs'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {spawn} from 'node:child_process'
@@ -18,6 +19,7 @@ const file=solar?'dist/远星-太阳系巡航.mp4':'orbit.mp4'
 if(solar)mkdirSync('dist',{recursive:true})
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
 const page=await browser.newPage({offline:true,viewport:{width,height}})
+await page.addInitScript(freezeHeartbeat)
 await page.addInitScript(duration=>{
   const queue=[]
   window.requestAnimationFrame=callback=>queue.push(callback)
@@ -48,10 +50,10 @@ await page.addInitScript(duration=>{
   buffer.width=innerWidth;buffer.height=innerHeight
   const ctx=buffer.getContext('2d',{alpha:false})
   ctx.imageSmoothingQuality='high'
-  window.grab=({dt,remix,skip,caption,shade})=>{
+  window.grab=async({dt,remix,skip,caption,shade})=>{
     now=(now??performance.now())+dt
     const current=queue.splice(0)
-    current.forEach(cb=>cb(now))
+    for(const cb of current)await cb(now)
     if(skip)return
     seconds+=dt/1000
     if(remix)return

@@ -20,6 +20,7 @@ test('normal Earth departure and manual gate transfer reach the division within 
   const f=new Flight(undefined,'falcon')
   assert.ok(f.fast&&f.setRoute('saturn'))
   f.started=true
+  f.helm.step(-1)
   for(const [n,down] of travel['earth-hole'])run(f,n,...[...down].map(c=>codes[c]))
   assert.equal(f.transits,1)
   assert.equal(f.arrival,0)
@@ -30,6 +31,7 @@ test('normal Earth departure and manual gate transfer reach the division within 
   run(f,49,'ArrowRight','ArrowDown')
   run(f,102,'ArrowDown')
   run(f,203)
+  f.helm.step(1)
   assert.ok(f.toggleDrive())
   run(f,6000,'KeyW')
   assert.ok(f.maxSpeed>799e3)

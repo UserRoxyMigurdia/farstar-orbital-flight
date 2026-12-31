@@ -19,7 +19,7 @@ for(let i=0;i<5;i++){
 export const prototypes={
   tower:{
     code:'F05',path:'078',id:'YX-13',name:'天碑',role:'逆折型 · 纵向散热翼 · 高速远航',
-    dry:141000,fuel:30000,forward:1450000,reverse:995000,lateral:361000,
+    dry:126000,fuel:45000,forward:2320000,reverse:1592000,lateral:577600,
     moments:V(555,177,422),arms:V(27,22,21),jets:V(506000,330000,408000),rates:V(.23,.34,.26),
     nose:36,dock:39,extent:81,length:101,ice:96,view:163,yaw:1.02,bay:-2.18,
     sections:[[0,0,-31,5],[0,0,-23,7],[0,0,-12,9],[0,0,0,11],[0,0,12,10],[0,0,20,6],
@@ -30,7 +30,7 @@ export const prototypes={
   },
   cargo:{
     code:'F06',path:'049',id:'YX-14',name:'垒城',role:'紧凑型 · 模块货舱 · 六发重载',
-    dry:239000,fuel:49000,forward:1620000,reverse:1210000,lateral:536000,
+    dry:214500,fuel:73500,forward:2592000,reverse:1936000,lateral:857600,
     moments:V(249,213,82),arms:V(17,17,8),jets:V(503000,476000,328000),rates:V(.21,.22,.31),
     nose:26,dock:29,extent:34,length:53,ice:42,view:81,yaw:.98,bay:-2.23,
     sections:[[0,0,-21,5],[2,13,-16,6],[2,19,-16,5],[.7,25,-16,3.3],
@@ -38,7 +38,7 @@ export const prototypes={
   },
   halo:{
     code:'F01',path:'024',id:'YX-15',name:'回环',role:'后掠型 · 椭圆环舱 · 五辐承力',
-    dry:118000,fuel:25500,forward:1080000,reverse:807000,lateral:322000,
+    dry:105250,fuel:38250,forward:1728000,reverse:1291200,lateral:515200,
     moments:V(355,506,693),arms:V(26,32,32),jets:V(420000,472000,413000),rates:V(.26,.23,.22),
     nose:28,dock:31,extent:44,length:83,ice:62,view:114,yaw:.955,bay:-2.47,
     sections:haloSections

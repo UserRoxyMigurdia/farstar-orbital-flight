@@ -57,7 +57,7 @@ await run(async({p,key,val,click,ticks,play,shot,chart,region})=>{
   assert.equal(await val('remaining'),'02:00')
   await shot('halo-pressure')
   if(process.argv.includes('--full')){
-    for(let i=0;i<13;i++)await ticks(1200)
+    for(let i=0;i<15;i++)await ticks(1200)
     assert.equal(await val('drive'),'主驱 ON')
     await key('v')
     await play([[210,'w']])

@@ -54,10 +54,53 @@ export class Cabin {
   sound(on){
     this.enabled=on
     if(on)this.unlock()
+    else this.stopAlarm()
     if(this.ctx)this.master.gain.setTargetAtTime(on?.34:0,this.ctx.currentTime,.02)
   }
-  update(level,paused,phase=-1,rcs=0,field=false,entry=0,wreck=0,pressure=0){
+  stopAlarm(){
+    const alarm=this.warning
+    if(!alarm)return
+    // The second pulse may still be queued. Fade the whole pair on a
+    // separate gain so a pause or takeover cuts it even between pulses.
+    alarm.gain.setTargetAtTime(0,this.ctx.currentTime,.004)
+    this.warning=null
+  }
+  driveAlarm(seconds){
+    if(seconds===this.alarmSecond)return
+    this.alarmSecond=seconds
+    if(!seconds){this.stopAlarm();this.nextAlarm=0;return}
+    if(!this.ctx||!this.enabled)return
+    const c=this.ctx,t=c.currentTime
+    // Never replay missed seconds in a burst after a slow frame or a
+    // cruise warp. Prioritise the change to urgent double pulses.
+    const urgent=seconds<=10
+    if(t<this.nextAlarm&&!(urgent&&!this.urgentAlarm))return
+    this.stopAlarm()
+    this.urgentAlarm=urgent
+    this.nextAlarm=t+(urgent?.30:.22)
+    const bus=this.warning=c.createGain()
+    bus.connect(this.master)
+    const tone=c.createOscillator(),env=c.createGain()
+    tone.type='triangle'
+    tone.frequency.value=urgent?880:760
+    tone.connect(env).connect(bus)
+    const length=urgent?.085:.143
+    for(const at of urgent?[t,t+.147]:[t]){
+      env.gain.setValueAtTime(0,at)
+      env.gain.linearRampToValueAtTime(.178,at+.007)
+      env.gain.setValueAtTime(.143,at+length-.023)
+      env.gain.linearRampToValueAtTime(0,at+length)
+    }
+    tone.start(t)
+    tone.stop(t+(urgent?.147:0)+length)
+    tone.onended=()=>{
+      bus.disconnect()
+      if(this.warning===bus)this.warning=null
+    }
+  }
+  update(level,paused,phase=-1,rcs=0,field=false,entry=0,wreck=0,pressure=0,motion){
     if(!this.ctx)return
+    if(paused)this.stopAlarm()
     const t=this.ctx.currentTime
     const filling=pressure>=20&&pressure<70
     const circulating=pressure>=70&&pressure<120
@@ -79,7 +122,8 @@ export class Cabin {
     const valve=Math.min(1,rcs)
     this.turbine.gain.setTargetAtTime(engine*(.043+intensity*(field?.21:.91)+valve*.41),t,valve?.022:fade)
     this.vibeGain.gain.setTargetAtTime(engine*(.023+(field?.145:.104)*intensity),t,.06)
-    this.vibration.frequency.setTargetAtTime(field?36+intensity*17:52+intensity*35,t,.097)
+    const resonance=engine*(motion?.resonance??0)
+    this.vibration.frequency.setTargetAtTime((field?36+intensity*17:52+intensity*35)*(motion?.tone??1),t,.097)
     this.filter.frequency.setTargetAtTime(190+intensity*(field?88:310)+valve*920,t,valve?.015:.13)
 
     // Only the load changes. Let the vibration die with the eclipse, then
@@ -87,8 +131,23 @@ export class Cabin {
     const pulse=(center,width)=>Math.exp(-(((phase-center)/width)**2))
     const contact=pulse(.08,.6),shadow=pulse(2.88,.82),release=pulse(5.02,.49)
     const load=paused?0:gate*(1-pulse(4.1,.55))*(1-.84*pulse(1.23,.46))
-    this.hull.setTargetAtTime(2.27*buffet+load*(.38+3.7*contact+3.2*shadow+2.45*release),t,.075)
-    this.frame.setTargetAtTime(1.23*buffet+load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
+    this.hull.setTargetAtTime(.46*resonance+2.27*buffet+load*(.38+3.7*contact+3.2*shadow+2.45*release),t,.075)
+    this.frame.setTargetAtTime(.28*resonance+1.23*buffet+load*(.18+1.75*contact+1.35*pulse(3.31,.58)+1.16*release),t,.06)
+  }
+  // A suit microphone picks up a muted boot impact through the garment.
+  // No airborne footsteps or engine bed outside on the Moon.
+  surfaceStep(step,impact=0){
+    if(!this.ctx||!this.enabled)return
+    const c=this.ctx,t=c.currentTime
+    const src=c.createBufferSource(),pass=c.createBiquadFilter(),gain=c.createGain()
+    src.buffer=this.staticBuffer
+    pass.type='lowpass'
+    pass.frequency.value=178+29*(step%2)
+    gain.gain.setValueAtTime(0,t)
+    gain.gain.linearRampToValueAtTime(.38+impact*.44,t+.012)
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.26)
+    src.connect(pass).connect(gain).connect(this.master)
+    src.start(t,(step*.36)%7,.27)
   }
   footfall(step){
     if(!this.ctx||!this.enabled)return

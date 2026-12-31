@@ -22,8 +22,8 @@ await run(async({p,key,val,ticks})=>{
   const finished=once(encoder,'close')
   try{
     for(let i=0;i<frames;i++){
-      const raw=await p.evaluate(step=>{
-        window.ticks(step)
+      const raw=await p.evaluate(async step=>{
+        await window.ticks(step)
         return document.querySelector('#world').toDataURL('image/jpeg',.96).split(',')[1]
       },period/frames)
       if(!encoder.stdin.write(Buffer.from(raw,'base64')))await once(encoder.stdin,'drain')

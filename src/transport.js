@@ -381,6 +381,11 @@ export function spacecraft(){
   line(graphite,.023,[.551,2.176,1.731],[.654,3.5,1.889])
   line(alloy,.009,[.654,3.5,1.889],[.708,4.263,1.971])
   finish()
+  // The salvage target and a flyable transport may coexist. Their voxel
+  // samplers must not overwrite one another or the shared surface library.
+  for(const part of root.children){
+    if(part.material?.isMeshStandardMaterial)part.material=part.material.clone()
+  }
   contactShadows(root)
   // Only show exhaust when firing. The bell is completely dark during coast.
   const core=new T.Mesh(new T.CircleGeometry(.437,40),new T.MeshBasicMaterial({color:0xfff3d4,toneMapped:false,transparent:true,depthWrite:false}))

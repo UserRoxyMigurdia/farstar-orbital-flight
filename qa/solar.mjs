@@ -4,6 +4,7 @@ import {solar} from './inputs.mjs'
 
 await run(async({p,ticks,key,val,mark,play,shot,connect,region,chart})=>{
   await mark('probe')
+  await key('[')
   for(const [name,tape] of Object.entries(solar)){
     const dest=name.split('-')[1]
     if(dest){

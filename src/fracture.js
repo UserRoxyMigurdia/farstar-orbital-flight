@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {heavyEngine,keelEngine} from './thrusters.js'
 import {prototypes} from './prototypes.js'
 import {wakeDebris} from './entry-debris.js'
 import {explorers} from './explorers.js'
@@ -80,7 +81,7 @@ export function breakBodies(f,pieces,ice=[],rand=random(74)){
   const hit=f.impact,kind=hit.kind||f.result
   const internal=kind==='breakup'||kind==='entryBreakup'||f.result==='breakup'
   const frozen=ice.length>0
-  const dry=f.hull==='heavy'?105000:prototypes[f.hull]?.dry??explorers[f.hull]?.dry??10600
+  const dry=f.hull==='heavy'?heavyEngine.dry:prototypes[f.hull]?.dry??explorers[f.hull]?.dry??keelEngine.dry
   const mass=f.mass??(dry+(f.fuel||0)-(f.shedMass||0))
   const ship=assembly(pieces,mass)
   const length=lengths[f.hull]||20

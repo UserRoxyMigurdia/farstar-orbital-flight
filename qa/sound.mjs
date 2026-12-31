@@ -85,6 +85,23 @@ try{
     const fluid=(await pod.ctx.startRendering()).getChannelData(0)
     const peakAt=t=>fluid.subarray(t*rate,(t+.2)*rate).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
     if(peakAt(0)>.0001||peakAt(.3)<.005||peakAt(2)<.001||peakAt(6)>.0001)throw Error('Latch, pump or pause')
+    // One pulse per second, two in the last ten. Disarming or pausing
+    // between pulses must suppress the second pulse as well.
+    now=0
+    const drive=new Cabin()
+    drive.unlock()
+    now=.3;drive.driveAlarm(30)
+    now=.8;drive.driveAlarm(30)
+    now=1.3;drive.driveAlarm(10)
+    now=2;drive.driveAlarm(9)
+    now=2.1;drive.driveAlarm(0)
+    now=3;drive.driveAlarm(5)
+    now=3.1;drive.update(0,true)
+    now=4;drive.sound(false);drive.driveAlarm(4)
+    const warn=(await drive.ctx.startRendering()).getChannelData(0)
+    const burst=t=>warn.subarray(t*rate,(t+.045)*rate).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
+    if(burst(.3)<.01||burst(.8)>.0001||burst(1.3)<.01||burst(1.46)<.01||
+      burst(2.16)>.0001||burst(3.17)>.0001||burst(4)>.0001)throw Error('Field warning timing or cutoff')
     return rows
   },source)
   console.log('Entry/exit are worst high-to-bass ratios in dB. Other levels are dBFS.')

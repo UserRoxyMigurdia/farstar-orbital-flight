@@ -10,6 +10,52 @@ const run=(f,duration,...codes)=>{
   for(let i=0;i<Math.round(duration/stepSize)&&!f.result;i++)f.advance(keys)
 }
 const launch=()=>{const f=new Flight(undefined,'transport');f.started=true;return f}
+test('long range refit increases propellant while preserving launch mass for all nine hulls',()=>{
+  for(const [hull,tank,mass] of [
+    ['keel',3600,13000],['transport',3600,13000],['falcon',3600,13000],
+    ['heavy',33000,127000],['sail',3150,10300],['torch',24000,80000],
+    ['tower',45000,171000],['cargo',73500,288000],['halo',38250,143500]
+  ]){
+    const f=new Flight(undefined,hull)
+    assert.equal(f.tank,tank,hull)
+    assert.equal(f.mass,mass,hull)
+    if(f.fast)assert.equal(f.charge,f.heavy?56e6:8e6,hull)
+    f.started=true
+    run(f,2,'KeyW')
+    assert.ok(f.fuel<tank&&f.fuel>0,hull)
+    assert.ok(Math.abs(f.mass-mass+tank-f.fuel)<1e-8,hull)
+    f.reset()
+    assert.equal(f.fuel,tank,hull)
+  }
+})
+test('higher conventional flow across all nine ships preserves absolute fine thrust on each axis',()=>{
+  // Pre-refit kN. Derive actual force from acceleration and midpoint mass,
+  // independently of controller output, nozzle animation and flight HUD.
+  for(const [hull,aft,fore,side] of [
+    ['keel',91,65,22],['transport',91,65,44],['falcon',91,65,44],
+    ['heavy',1140,810,312],['sail',42,26,12.5],['torch',184,107,62],
+    ['tower',1450,995,361],['cargo',1620,1210,536],['halo',1080,807,322]
+  ]){
+    const f=new Flight(undefined,hull)
+    for(const [key,old] of [['KeyW',aft],['KeyS',fore],['KeyA',side],['KeyD',side],
+      [f.heavy?'ShiftLeft':'KeyE',side],[f.heavy?'ControlLeft':'KeyQ',side]]){
+      f.reset()
+      f.started=true
+      run(f,1.6,key) // include the complete heavy hull valve ramp
+      const check=(ratio,...modifiers)=>{
+        const fuel=f.fuel
+        run(f,stepSize,key,...modifiers)
+        const force=f.helm.acceleration*(f.mass+(fuel-f.fuel)/2)
+        assert.ok(Math.abs(force-1000*old*ratio)<.001,hull+' '+key)
+        assert.ok(f.fuel<fuel&&f.charge===f.capacity)
+      }
+      check(f.heavy?1.6:2)
+      check(f.heavy?.12:.15,'KeyZ')
+      f.helm.step(-1)
+      check(f.heavy?.8:1)
+    }
+  }
+})
 test('the orbit moves before launch without changing propellant or mission time',()=>{
   const f=new Flight(undefined,'transport'),fuel=f.fuel
   run(f,18)
@@ -48,13 +94,13 @@ test('coasting conserves specific energy in the inertial frame',()=>{
 test('Space never brakes a ship coasting with the gate selected',()=>{
  const f=launch()
  run(f,5,'KeyW')
- assert.ok(f.speed>34&&f.speed<36)
+ assert.ok(f.speed>70&&f.speed<71)
  const m=f.fuel,v=f.speed
  run(f,4,'Space')
  assert.equal(f.fuel,m)
  assert.ok(Math.abs(f.speed-v)<.1)
  run(f,3,'KeyS')
- assert.ok(f.speed<21&&f.speed>18&&f.fuel<m)
+ assert.ok(f.speed<41&&f.speed>39&&f.fuel<m)
 })
 test('changing targets and routes off the approach path does not apply thrust',()=>{
   for(const body of ['earth','mars','hole']){
@@ -85,7 +131,7 @@ test('station lock needs a held command, front alignment, low drift and axial cl
   assert.equal(f.link,0)
   f.p.x=6;run(f,2.2,'Space')
   assert.equal(f.result,'')
-  f.p.x=0;f.v.z=-1;run(f,2.1,'Space')
+  f.p.x=0;f.v.z=-2;run(f,2.1,'Space')
   assert.equal(f.result,'')
   f.v.setScalar(0);run(f,.45,'ArrowLeft')
   run(f,2.3,'Space')
@@ -104,6 +150,7 @@ test('station lock needs a held command, front alignment, low drift and axial cl
 test('a recorded sequence can burn, coast, counter-thrust and dock from spawn',()=>{
  const f=launch()
  f.designate('port')
+ f.helm.step(-1) // Replay the original 91 kN burn at half of the new rating.
  replay(f,direct)
  assert.equal(f.result,'docked')
  assert.ok(f.speed<.5&&f.distance<=30)
@@ -130,7 +177,7 @@ test('propellant depletion ends flight but coasting beyond 12 km from the statio
  assert.equal(f.result,'')
  assert.equal(f.body,'earth')
  assert.ok(f.p.z>12000)
- f.reset();assert.equal(f.result,'');assert.equal(f.fuel,2400)
+ f.reset();assert.equal(f.result,'');assert.equal(f.fuel,3600)
 })
 
 test('coasting manually through the clear aperture enters the observation orbit',()=>{
@@ -178,14 +225,14 @@ test('all six thrust axes support fine and boosted commands independently',()=>{
     }
     const base=thrust()
     assert.ok(base>0&&thrust('ShiftRight')>base)
-    assert.ok(Math.abs(thrust('KeyZ','ShiftLeft')-base*.15)<1e-6)
+    assert.ok(Math.abs(thrust('KeyZ','ShiftLeft')-base*.075)<1e-6)
   }
 })
 test('simultaneous jets spend propellant per bank without turning the ship',()=>{
   const f=launch()
   run(f,1,'KeyD','KeyE','KeyW')
   assert.ok(f.burn.x>.4&&f.burn.y>.4&&f.burn.z<-.9)
-  assert.ok(Math.abs(2400-f.fuel-179000/4340)<.001)
+  assert.ok(Math.abs(3600-f.fuel-358000/4340)<.001)
   assert.equal(f.yaw,0)
   assert.equal(f.pitch,0)
   run(f,.1,'ArrowLeft','KeyZ')
@@ -283,6 +330,7 @@ test('both sets of evidence, position, receiver tuning and exposure are necessar
 })
 test('a manual campaign can be completed in one sortie',()=>{
  const f=launch()
+ f.helm.step(-1)
  for(const [name,tape] of Object.entries(campaign)){
    const id=name.split('-')[1]
    if(id&&id.length>1)assert.ok(f.setRoute(id))

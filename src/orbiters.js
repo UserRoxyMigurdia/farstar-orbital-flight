@@ -32,7 +32,7 @@ function label(w){
     g.fillStyle='#1d2325'
     g.font='bold 127px Arial';g.fillText(w.code,52,215)
     g.fillRect(54,259,420,10)
-    g.font='bold 80px Microsoft YaHei';g.fillText(w.satellite,57,399)
+    g.font='bold 80px Arial, Microsoft YaHei, sans-serif';g.fillText(w.satellite,57,399,226)
     for(let i=0;i<37;i++)g.fillRect(301+i*4,317,i%3+1,94)
   })
   return new T.MeshStandardMaterial({map,metalness:.22,roughness:.67})
@@ -383,22 +383,38 @@ const poses={
   mercury:[.106,-.19,.22],venus:[.115,.29,-.198],earth:[.19,.258,.094],mars:[.186,-.229,.14],
   jupiter:[.154,-.214,-.049],saturn:[.158,-.344,-.19],uranus:[.126,.28,.79],neptune:[.08,-.32,-.221]
 }
+function orient(root,w,seconds){
+  const [x,y,z]=poses[w.id],t=seconds+w.index*31
+  root.rotation.set(x+.036*Math.sin(t*.051),y+.104*Math.sin(t*.037),z+.027*Math.sin(t*.028),'ZXY')
+  return t
+}
 export function makeOrbiter(w){
   const root=new T.Group(),k=kit(root)
   root.name=w.code
   const instrument=missions[w.id](root,k,w)
   k.finish()
-  const [x,y,z]=poses[w.id]
   const nav=glow(root,.64,-1.35,1.73,.76,0xf58243,.6)
   const tick=glow(root,-.46,.13,1.939,.46,0xdbf3ff,.0)
   const base=instrument?.rotation.y
   root.animate=(seconds,link=false)=>{
-    const t=seconds+w.index*31
-    root.rotation.set(x+.036*Math.sin(t*.051),y+.104*Math.sin(t*.037),z+.027*Math.sin(t*.028),'ZXY')
+    const t=orient(root,w,seconds)
     if(instrument)instrument.rotation.y=base+.157*Math.sin(.18*t)
     nav.material.opacity=.067+.99*Math.exp(-(((t%4.7)-.77)**2)/.018)
     tick.material.opacity=link?.96*(.7+.3*Math.sin(9*t)):0
   }
   root.animate(0)
+  return root
+}
+
+// At a few pixels across, only the bus, deployed span and orientation are
+// resolvable. Use one shared box and skip the separate shadow pass.
+export function distantOrbiter(w){
+  const root=new T.Group(),box=new T.BoxGeometry(1,1,1)
+  const bus=new T.Mesh(box,new T.MeshStandardMaterial({color:0xb7aa90,metalness:.48,roughness:.48}))
+  const wings=new T.Mesh(box,new T.MeshStandardMaterial({color:0x485363,metalness:.34,roughness:.37}))
+  bus.scale.set(4.4,3.8,4)
+  wings.scale.set(w.span,2.8,.36)
+  root.add(bus,wings)
+  root.animate=seconds=>orient(root,w,seconds)
   return root
 }

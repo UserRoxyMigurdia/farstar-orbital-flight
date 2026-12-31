@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {kit,glow} from './hardware.js'
+import {fieldLights,winding} from './field-light.js'
 import {paint} from './canvas.js'
 import {finish as metal,contactShadows} from './surfaces.js'
 
@@ -272,6 +273,7 @@ export function leviathan(){
 
   // Directional field couplers: two separate windings inside a segmented
   // armature, joined by massive axial pressure ties around the power core.
+  const coils=[]
   drum(shroud,4.145,11.84,13.691)
   drum(silver,4.45,9.161,4.222)
   for(const s of [-1,1]){
@@ -282,6 +284,7 @@ export function leviathan(){
       hoop(nickel,5.83,z+.938*h,.117)
       hoop(burnt,6.553,z+.979*h,.181)
       hoop(s<0?front:rear,6.958,z+1.012*h,.169,80)
+      coils.push(winding(6.958,z+1.012*h,s))
       hoop(steel,7.454,z+.992*h,.16)
     }
     for(const h of [-1,1])hoop(copper,7.742,z+h*.274,.173,76)
@@ -291,6 +294,7 @@ export function leviathan(){
       jacket(m,a,.292,7.783,z,.856,2.936,.184)
       jacket(graphite,a,.225,8.545,z,.191,1.643,.083)
       for(let k=-1;k<=1;k++)plate(k?alloy:s<0?front:rear,a,8.767,z+k*.444,.053,1.666,.116)
+      coils.push({bank:s,points:[V(...P(a,8.79,z,-.83)),V(...P(a,8.79,z,.83))]})
       plate(j%3?alloy:burnt,b,7.905,z,.721,.196,2.841)
       for(const h of [-1,1]){
         plate(steel,b,6.721,z+1.116*h,2.589,.221,.339)
@@ -408,11 +412,11 @@ export function leviathan(){
   contactShadows(root)
   for(const {m} of panels)root.add(m)
   const fire=exhaust(root,ports)
-  const ringGlow=fieldLight(root)
   const spill=new T.PointLight(0xf4d1a8,0,20)
+  const light=fieldLights(root,spill,coils,3.52,[9.86,3.34,10.18])
   root.add(spill)
   const charcoal=new T.Color(0x0b0e12),hot=new T.Color(0xfff4ce)
-  const amber=new T.Color(0xff9138),blue=new T.Color(0xbfe9ff)
+  const blue=new T.Color(0xbfe9ff)
   const axis=V()
   root.animate=(t,burn=axis,torque=axis,cruise=false,preparing=false,progress=0)=>{
     const ready=cruise?1:preparing?T.MathUtils.clamp(progress,0,1):0
@@ -429,83 +433,24 @@ export function leviathan(){
       const level=smooth(ready,(20+i*12.5)/120,(32.5+i*12.5)/120)
       indicators[i].color.copy(charcoal).lerp(blue,.056+.877*level)
     }
-    const power=cruise?Math.min(1,burn.length()/2.6):0
-    const charge=smooth(ready,100/120,1)
-    const alpha=cruise?.19:preparing?(.086+.502*charge)*(.77+.23*Math.cos(t*4)):0
-    const bow=alpha+power*(burn.z>=0?.78:.22)
-    const stern=alpha+power*(burn.z<=0?.78:.22)
-    const colour=cruise?blue:amber
-    front.color.copy(charcoal).lerp(colour,bow)
-    rear.color.copy(charcoal).lerp(colour,stern)
-    ringGlow(bow,stern,cruise)
+    const field=light(t,burn,cruise,ready)
+    front.color.copy(charcoal).lerp(field.tint,field.front)
+    rear.color.copy(charcoal).lerp(field.tint,field.aft)
     coolant.color.copy(charcoal).lerp(blue,.06+.87*pump)
     const firing=cruise?0:Math.sqrt(T.MathUtils.clamp(-burn.z,0,1))
     const braking=cruise?0:Math.sqrt(T.MathUtils.clamp(burn.z/.715,0,1))
     vent.color.copy(charcoal).lerp(hot,firing)
     reverse.color.copy(charcoal).lerp(hot,braking)
-    const energized=cruise||preparing
-    spill.color.copy(energized?colour:hot)
-    spill.position.z=energized?10.183+(stern-bow)*4.93:firing>braking?26.96:-16.81
-    spill.intensity=energized?61*(bow+stern):211*firing+98*braking
+    if(!field.peak){
+      spill.color.copy(hot)
+      spill.position.set(0,0,firing>braking?26.96:-16.81)
+      spill.intensity=211*firing+98*braking
+    }
     for(const lamp of beacons)lamp.material.opacity=.142+.858*Math.pow(Math.max(0,Math.cos(t*3.87)),34)
     fire(t,burn,torque,cruise)
   }
   root.animate(0)
   return root
-}
-
-// Local optical scatter attached to the winding edges. The additive footprint
-// is attenuated towards tangency where many samples overlap on the sensor.
-function fieldLight(root){
-  const quad=new T.PlaneGeometry(2,2),geo=new T.InstancedBufferGeometry()
-  geo.setAttribute('position',quad.attributes.position)
-  geo.setIndex(quad.index)
-  const points=[]
-  for(const side of [-1,1])for(const face of [-1,1])for(let i=0;i<144;i++){
-    const a=tau*i/144
-    points.push(6.963*Math.cos(a),6.963*Math.sin(a),10.183+3.603*side+1.163*face,side)
-  }
-  geo.setAttribute('sampleArc',new T.InstancedBufferAttribute(new Float32Array(points),4))
-  geo.instanceCount=points.length/4
-  const tint=V(),gain=new T.Vector2()
-  const mesh=new T.Mesh(geo,new T.ShaderMaterial({
-    uniforms:{lightTint:{value:tint},gain:{value:gain}},toneMapped:false,transparent:true,
-    blending:T.AdditiveBlending,depthWrite:false,
-    vertexShader:`
-      #include <common>
-      #include <logdepthbuf_pars_vertex>
-      uniform vec2 gain;
-      attribute vec4 sampleArc;
-      varying vec2 uvHalo;
-      varying float strength;
-      void main(){
-        vec4 eye=modelViewMatrix*vec4(sampleArc.xyz,1.);
-        vec3 axis=normalize(mat3(modelViewMatrix)*vec3(-sampleArc.y,sampleArc.x,0.));
-        strength=(sampleArc.w>0.?gain.y:gain.x)*(.12+.88*length(cross(axis,normalize(eye.xyz))));
-        uvHalo=position.xy;
-        eye.xy+=uvHalo*2.194;
-        gl_Position=projectionMatrix*eye;
-        #include <logdepthbuf_vertex>
-      }`,
-    fragmentShader:`
-      #include <logdepthbuf_pars_fragment>
-      varying vec2 uvHalo;
-      varying float strength;
-      uniform vec3 lightTint;
-      void main(){
-        #include <logdepthbuf_fragment>
-        float r2=dot(uvHalo,uvHalo);
-        gl_FragColor=vec4(lightTint*strength*(.52*exp(-39.*r2)+.067*exp(-5.*r2)),1.);
-      }`
-  }))
-  mesh.frustumCulled=false
-  root.add(mesh)
-  return (fore,aft,active)=>{
-    gain.set(fore,aft)
-    if(active)tint.set(.29,.619,1)
-    else tint.set(1,.383,.12)
-    mesh.visible=fore+aft>.007
-  }
 }
 
 // Transverse slices of the expanding, optically thin gas. The field drive is

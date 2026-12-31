@@ -196,6 +196,7 @@ export function moonState(id,t){
   return {p:p.sub(w.radial),v,radius}
 }
 export const earthMoon=t=>moonState('earth',t)
+export function moonOrbit(id){return moons.get(id)}
 
 // Local perturbation inside the moon's Hill sphere, tapered at the edge.
 // Outside the encounter use the original primary-centred survey dynamics.

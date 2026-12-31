@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1014">
+<title>远星 · 地球巨构选型 · A 期</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header class="mast">
+  <div class="brand">
+    <svg width="42" height="42" viewBox="0 0 46 40" fill="none" aria-hidden="true"><path fill="currentColor" d="M3 33 31 2l-9 17L3 33ZM10 36l24-22-3 9L10 36Zm14 0 12-10 7 2-19 8Z"/></svg>
+    远星
+  </div>
+  <h1>地球巨构选型</h1>
+  <span class="edition"><i></i> A 期　/　缩比白模</span>
+  <button id="showEarth" class="action">地球全景　↗</button>
+</header>
+<main>
+  <nav class="tools" aria-label="模型筛选与视角">
+    <div class="modes">
+      <button id="all" aria-pressed="true">全部方案 <em>12</em></button>
+      <button id="compare" aria-pressed="false">入选对比 <em id="count">0</em></button>
+    </div>
+    <div id="galleryViews" class="views" role="group" aria-label="切换所有模型的视角"></div>
+  </nav>
+  <section id="legend" hidden>
+    <div><h2 id="subhead"></h2><p id="explain"></p></div>
+    <button id="back" class="action">返回总览</button>
+  </section>
+  <section id="grid" aria-label="巨构模型"></section>
+  <p id="notice" role="status" hidden></p>
+</main>
+<footer>
+  <div id="summary" aria-live="polite"></div>
+  <button id="clear">清空</button>
+  <button id="choice" class="primary">生成选单 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 8h13M9 3l5 5-5 5"/></svg></button>
+</footer>
+<dialog id="atlas" aria-label="地球轨道全景">
+  <div class="atlas-top">
+    <button class="action" id="showModels">‹　单体选型</button>
+    <h2>地球轨道全景</h2>
+    <div class="atlas-actions">
+      <button class="action" id="getSystem" title="导出当前组合中的地球和全部设施" disabled>整体 GLB ↓</button>
+      <button class="primary" id="keepSystem" disabled>＋ 加入选单</button>
+    </div>
+  </div>
+  <section id="space">
+    <img id="earthPhoto" alt="地球与双阙、叠崖、岩港、岔湾和千帆的组合模型">
+    <canvas id="universe" tabindex="0" aria-label="地球全景，可拖动旋转、滚轮缩放、右键平移"></canvas>
+    <div id="callouts"></div>
+    <div id="orbitTools">
+      <div class="pills" id="direction" aria-label="视角">
+        <button data-angle="home" aria-pressed="true">全景</button>
+        <button data-angle="pair" aria-pressed="false" title="近看叠崖与岩港">双城</button>
+        <button data-angle="pole" aria-pressed="false">极地</button>
+        <button data-angle="edge" aria-pressed="false">赤道</button>
+      </div>
+      <div class="pills" id="radii" aria-label="电梯港轨道半径">
+        <button data-long="0" aria-pressed="true">紧凑展示</button>
+        <button data-long="1" aria-pressed="false">同步轨道</button>
+      </div>
+    </div>
+    <div class="space-bottom">
+      <div class="scale">
+        <div><span id="scaleHint" role="status">正在组装地球轨道模型…</span><span id="orbitHint"></span></div>
+        <small>地球底图 © Solar System Scope · CC BY 4.0</small>
+      </div>
+      <button id="labels" class="action" aria-pressed="true">标注</button>
+      <div class="pills" id="earthZoom">
+        <button id="zoomOut" aria-label="缩小全景">－</button>
+        <button id="fitEarth">复位</button>
+        <button id="zoomIn" aria-label="放大全景">＋</button>
+      </div>
+    </div>
+  </section>
+  <div id="lineup" aria-label="选择全景中的模型"></div>
+</dialog>
+<dialog id="viewer" aria-label="三维模型检视">
+  <div class="bar">
+    <button id="close" class="action">‹　返回</button>
+    <span id="index"></span>
+    <div id="angles" class="views" role="group" aria-label="切换模型视角"></div>
+    <div class="prevnext">
+      <button id="prev" aria-label="上一件">←</button>
+      <button id="next" aria-label="下一件">→</button>
+    </div>
+  </div>
+  <div id="stage" tabindex="0" aria-label="拖动旋转，滚轮缩放，右键拖动平移">
+    <img id="poster" alt="">
+    <canvas id="object" hidden></canvas>
+    <div class="framing"></div>
+    <div id="zoomBar">
+      <button id="less" aria-label="缩小">−</button>
+      <button id="reset" title="复位视角">复位</button>
+      <button id="more" aria-label="放大">＋</button>
+    </div>
+    <span id="instruction"></span>
+  </div>
+  <aside>
+    <div id="details">
+      <span id="serial"></span>
+      <h2 id="title"></h2>
+      <div id="concept"></div>
+      <p id="story"></p>
+      <p id="scope"></p>
+    </div>
+    <div class="file">
+      <small>模型外廓　·　厘米</small>
+      <div id="size"></div>
+      <button class="primary" id="pick"></button>
+      <button class="action" id="get">下载模型　GLB ↓</button>
+    </div>
+  </aside>
+</dialog>
+<dialog id="order">
+  <h2>入选方案</h2>
+  <p>可修改后复制，或保存为文本。</p>
+  <textarea id="brief" rows="8" aria-label="入选方案文本" spellcheck="false"></textarea>
+  <div><button id="done" class="action">返回</button><button id="save" class="action">保存文本</button><button id="copy" class="primary">复制选单</button></div>
+</dialog>
+<!-- Earth Day Map, Earth Clouds and Earth Night Map © Solar System Scope
+     https://www.solarsystemscope.com/textures/ | https://creativecommons.org/licenses/by/4.0/
+     Resampled, compressed, lit and composited in this model viewer. -->
+<script>window.PLATES=/*PLATES*/[];window.MAPS=/*MAPS*/{}</script>
+<script>/*JS*/</script>
+</body>
+</html>

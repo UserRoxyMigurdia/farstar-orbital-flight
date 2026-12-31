@@ -1,3 +1,4 @@
+import {earthTarget} from './earthworks.js'
 import {Vector3} from 'three'
 import {lockOffset,axisLimit,matchTolerance} from './docking.js'
 import {beam,geometry,echoDelay} from './survey.js'
@@ -5,10 +6,14 @@ import {experiments,evidenceTitle} from './research.js'
 
 const deg=180/Math.PI
 const angle=(a,b)=>Math.acos(Math.max(-1,Math.min(1,a.dot(b))))*deg
+// Entering the measurement corridor changes the reticle from the rendezvous
+// point to the distant star field. Use the same ray for steering and sensing.
+export function aimVector(f){
+  if(f.mark==='axis'&&geometry(f.p,f.surveyOffset).inside)return beam.clone().multiplyScalar(10000)
+  return f.target.clone().sub(f.p)
+}
 export function sight(f){
-  const axis=f.mark==='axis'&&geometry(f.p,f.surveyOffset).inside
-  const direction=axis?beam.clone():f.target.clone().sub(f.p).normalize()
-  return direction.applyQuaternion(f.q.clone().invert())
+  return aimVector(f).normalize().applyQuaternion(f.q.clone().invert())
 }
 const forward=new Vector3(0,0,-1)
 export function windowState(f){
@@ -23,7 +28,7 @@ export function windowState(f){
 // conditions as the receiver. Looking at a target with a free camera is not aim.
 export function instrument(f){
   const {mark,book}=f
-  if(mark==='gate'||mark==='ring'||mark==='world')return null
+  if(f.job||earthTarget(mark)||mark==='gate'||mark==='ring'||mark==='world')return null
   const axis=mark==='axis',port=mark==='port',probe=mark==='probe'
   const exp=probe?experiments[f.body]:null
   const geometryNow=axis?geometry(f.p,f.surveyOffset):null

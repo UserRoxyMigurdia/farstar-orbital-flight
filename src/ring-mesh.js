@@ -146,7 +146,7 @@ export function makeRingMesh(scene,compact=false){
     color.setRGB(brightness*(.83+.17*impurities),brightness*.91,brightness*(1-.21*impurities))
     mesh.setColorAt(index,color)
   }
-  return (f,camera)=>{
+  return (f,camera,height)=>{
     group.visible=false
     if(f.body!=='saturn'||(f.arrival&&f.passageTime<5.5))return
     const center=f.p.clone().add(f.world.radial)
@@ -167,7 +167,7 @@ export function makeRingMesh(scene,compact=false){
     forward.set(0,0,-1).applyQuaternion(camera.quaternion)
     const tan=Math.tan(.5*camera.fov*Math.PI/180)
     cosine=1/Math.sqrt(1+tan*tan*(1+camera.aspect**2))
-    focal=(compact?380:670)/tan
+    focal=Math.min(height*.5,compact?380:670)/tan
     scanIce(f.p,time,limit+eye.length(),draw)
     grains.setDrawRange(0,used)
     points.needsUpdate=hues.needsUpdate=true

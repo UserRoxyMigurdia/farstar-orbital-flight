@@ -14,7 +14,7 @@ await run(async({p,ticks,val,region,key,click,shot,chart})=>{
     // Dive straight from the remote orbit, no atmosphere start or
     // trajectory adjustment. Exercise the actual high-speed clock.
     await chart('earth');await key('k');await ticks(0)
-    await key('x');await advance(15600)
+    await key('x');await advance(18000)
     await key('c') // Leave observation mode before ignition.
     await p.keyboard.down('w')
     await advance(120)

@@ -58,7 +58,7 @@ test('live plates, shed components and terminal pieces partition the original tr
   const chunks=separateHull(ship,f.hull,f.q)
   assert.equal(chunks.reduce((n,p)=>n+count(p.group),0),count(ship))
   f.impact={kind:'entryBreakup',pressure:45000,normal:V(0,0,1)}
-  assert.equal(breakBodies(f,chunks).ship.mass,105000-f.shedMass)
+  assert.equal(breakBodies(f,chunks).ship.mass,94000-f.shedMass)
   f.shed=[]
   step(0)
   assert.equal(count(ship),total)

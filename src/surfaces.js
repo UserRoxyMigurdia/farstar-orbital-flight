@@ -162,8 +162,11 @@ export function contactShadows(root){
   tex.needsUpdate=true
   for(const mesh of root.children){
     if(!mesh.isMesh||!mesh.material.isMeshStandardMaterial)continue
-    mesh.material.onBeforeCompile=s=>{
-      s.uniforms.aoVolume={value:tex}
+    // Keep custom sampler ownership visible to the model resource tracker.
+    const material=mesh.material
+    material.aoVolume=tex
+    material.onBeforeCompile=s=>{
+      s.uniforms.aoVolume={value:material.aoVolume}
       const v='varying vec3 shellP; varying vec3 shellN;\n'
       s.vertexShader=v+s.vertexShader.replace('#include <begin_vertex>',
        '#include <begin_vertex>\n shellP=position; shellN=normal;')

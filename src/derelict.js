@@ -57,7 +57,8 @@ function salvage(body,craft){
     if(!part.isMesh||!part.material.isMeshStandardMaterial)continue
     const original=part.material
     const m=openPort(original.clone(),original)
-    if(original===skin.ink)m.map=paintwork()
+    m.aoVolume=original.aoVolume
+    if(original.map===skin.ink.map)m.map=paintwork()
     else{
       m.color.multiply(new T.Color(.84,.78,.71))
       m.roughness=Math.min(.96,m.roughness+.097)

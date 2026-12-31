@@ -10,6 +10,7 @@ const fps=30,dest='dist/远星-游隼穿越土星环.mp4'
 mkdirSync('dist',{recursive:true})
 await run(async({p,connect,key,val,ticks,region})=>{
   await connect('saturn')
+  await key('[')
   await key('h')
   const encoder=spawn(process.env.FFMPEG||'ffmpeg',[
     '-loglevel','error','-y','-f','image2pipe','-framerate',String(fps),'-vcodec','mjpeg','-i','pipe:0',
@@ -26,8 +27,8 @@ await run(async({p,connect,key,val,ticks,region})=>{
   }
   async function film(count){
     for(let j=0;j<count;j++){
-      const jpeg=await p.evaluate(()=>{
-        for(let sample=0;sample<4;sample++)window.ticks(4)
+      const jpeg=await p.evaluate(async ()=>{
+        for(let sample=0;sample<4;sample++)await window.ticks(4)
         return document.querySelector('#world').toDataURL('image/jpeg',.97).split(',')[1]
       })
       if(!encoder.stdin.write(Buffer.from(jpeg,'base64')))await once(encoder.stdin,'drain')
@@ -52,6 +53,7 @@ await run(async({p,connect,key,val,ticks,region})=>{
     await command('bk');await film(6);await ticks(6)
     await command('k');await film(10);await ticks(8)
     await command('');await film(4)
+    await key(']')
     await key('x')
     await command('w')
     await film(375)

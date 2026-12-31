@@ -24,12 +24,12 @@ export function cloudDepth(a){
 // Tangent patch tied to the rotating atmosphere. The large scale albedo,
 // rings, moon shadows and sunlight remain those of the actual world.
 export function entrySky(u){
-  const up=new T.Vector3(),north=new T.Vector3(),east=new T.Vector3()
-  const paint=new T.Color(),params=new T.Vector4(),track=new T.Vector2()
+  const up=new T.Vector3()
+  const paint=new T.Color(),params=new T.Vector4()
   const view=new T.Matrix3(),turn=new T.Matrix3(),m=new T.Matrix4(),skyOrigin=new T.Vector3(),skyLight=new T.Vector3()
   const sight=new T.Vector4(),point=new T.Vector3()
   const samples=matchMedia('(pointer: coarse)').matches?7:12
-  for(const [name,value] of Object.entries({skyUp:up,skyEast:east,skyNorth:north,airTint:paint,layer:params,track,
+  for(const [name,value] of Object.entries({skyUp:up,airTint:paint,layer:params,
     skyFrame:view,skyOrigin,skyLight,sightBand:sight}))
     u[name]={value}
   return (f,camera)=>{
@@ -43,8 +43,6 @@ export function entrySky(u){
     r.add(camera.position).addScaledVector(a.direction,t*a.speed)
     const height=a.height+.001*(camera.position.dot(a.up)-a.descent*t)
     up.copy(a.up)
-    east.crossVectors(a.pole,up).normalize()
-    north.crossVectors(up,east)
     // A rotating Cartesian field keeps the cloud volume continuous through
     // the poles and across the longitude seam. Relative units keep the fine
     // 3D samples sufficiently precise even at Jupiter's radius.
@@ -52,9 +50,6 @@ export function entrySky(u){
     m.makeRotationY(-f.orbitTime*2*Math.PI/(86400*w.day))
     view.premultiply(turn.setFromMatrix4(m))
     skyOrigin.copy(r).applyMatrix3(view).multiplyScalar(.001/(top-base))
-    const lon=Math.atan2(-skyOrigin.z,skyOrigin.x)
-    const lat=Math.asin(T.MathUtils.clamp(skyOrigin.y/skyOrigin.length(),-1,1))
-    track.set(w.eq*lon*Math.cos(lat),w.eq*lat)
     paint.setHex(a.profile.sky)
     skyLight.copy(sunDirection(w.id,f.orbitTime))
     const sunlight=T.MathUtils.smoothstep(up.dot(skyLight),-.24,.52)
@@ -65,22 +60,10 @@ export function entrySky(u){
 }
 
 export const entryShader=/* glsl */`
-uniform vec3 skyUp,skyNorth,skyEast,airTint;
+uniform vec3 skyUp,airTint;
 uniform vec4 layer,sightBand;
 uniform mat3 skyFrame;
 uniform vec3 skyOrigin,skyLight;
-uniform vec2 track;
-// Share the trilinearly filtered volume used by the interstellar dust pass.
-float dust(vec3 p);
-float deckNoise(vec2 p){
-  mat2 bend=mat2(1.57,-1.28,1.28,1.57);
-  float f=noise(p)*.5;
-  p=bend*p;f+=noise(p)*.254;
-  p=bend*p;f+=noise(p)*.127;
-  p=bend*p;f+=noise(p)*.069;
-  p=bend*p;f+=noise(p)*.036;
-  return f;
-}
 // Front-to-back single scattering in the camera's actual viewing direction.
 // An upper aerosol veil gives way to broken billows and finally dense cloud.
 // Trace a shorter column in thick air to resolve nearby parcels as they pass.
@@ -143,55 +126,31 @@ vec3 inCloud(vec3 background,vec3 ray,float mu,float id){
 vec3 entering(vec3 rgb,vec3 d,float id){
   float h=layer.x,r=layer.y,day=layer.z;
   float mu=dot(d,skyUp);
-  float horizon=sqrt(1.-r*r/((r+h)*(r+h)));
-  float el=mu+horizon;
+  float el=limbElevation;
   float thick=id==2.?1.3:id==4.?.57:id==3.?.85:1.;
   float shimmer=exp(-abs(el)*32./thick);
   float scatter=exp(-max(el,0.)*13./thick);
   vec3 tint=airTint*(.11+.94*day);
   vec3 result=rgb;
   if(el<0.){
-    // Sample cloud / dust features along the actual slant range to the
-    // rotating datum. Advection comes from the ship's ground track.
-    float distance=(r+h)*(-mu-sqrt(max(0.,mu*mu-horizon*horizon)));
-    vec2 ground=track+distance*vec2(dot(d,skyEast),dot(d,skyNorth));
-    float near=1.-exp(3.8*el);
-    vec2 uv=ground/(id>=5.?97.:id==4.?27.:42.);
-    if(id>=5.){
-      uv*=vec2(.67,1.12);
-      uv.y+=.93*sin(.37*uv.x+.63*sin(.16*uv.y));
-      // Sheared weather systems on the rotating cloud deck.
-      vec2 warp=vec2(deckNoise(uv*.27),deckNoise(uv*.23+15.))-.5;
-      uv+=warp*(id==5.?7.:3.);
+    // Keep the actual relief and cloud intersections in view. Only add
+    // extinction here: a second latitude/longitude deck would hide parallax
+    // on descent and tear at the antimeridian.
+    float slant=1./max(.16,-mu);
+    float aerosol=id==4.?.16:id==3.?.062:id==2.?.19:.095;
+    float path=aerosol*slant*thick;
+    if(id==4.){
+      float horizon=el-mu;
+      float distance=(r+h)*(-mu-sqrt(max(0.,mu*mu-horizon*horizon)));
+      vec3 dustPoint=skyOrigin+(skyFrame*d)*(distance/sightBand.y);
+      path*=.41+1.21*billow(dustPoint*vec3(.64,2.7,.64));
     }
-    float swirl=deckNoise(uv*.37);
-    float f=deckNoise(uv+vec2(swirl,swirl*.55)*3.);
-    float wisps=deckNoise(uv*vec2(.92,4.7)+6.3*f);
-    float detail=clamp(1.6*f+.75*wisps-.64,0.,1.);
-    vec3 cloud=vec3(1.,.96,.87)*(.06+.93*day);
-    if(id==3.){
-      float cover=smoothstep(.44,.81,detail);
-      result=mix(rgb*.75,cloud*(.53+.56*wisps),.89*cover*near);
-    }else if(id==4.){
-      result=mix(rgb*(.58+.71*f),tint,.22+.3*wisps);
-    }else{
-      vec3 cream=mix(cloud,tint,id>=7.?.45:.21);
-      float density=id==7.?.31:id==8.?.45:.81;
-      vec3 deck=mix(rgb*(.58+.77*wisps),cream,near*detail*density);
-      if(id>=5.){
-        float filaments=smoothstep(.57,.8,wisps*.52+f*.48);
-        vec3 vapor=cloud*(.58+.54*wisps);
-        if(id<7.)vapor*=vec3(1.,.94,.84);
-        deck=mix(deck,vapor,near*filaments*(id==7.?.42:.86));
-        deck*=.75+.44*detail;
-      }
-      result=deck;
-    }
-    result=mix(result,tint,(.58-.45*near)*thick);
+    result=mix(rgb,tint,1.-exp(-path));
   }else{
-    result=mix(result,tint*.46,scatter*.73);
+    result=mix(result,tint*.55,scatter*.73);
   }
-  result+=mix(tint,vec3(day),.32)*(.088*scatter+.345*shimmer);
+  result=mix(result,tint*.82,.67*shimmer);
+  result+=mix(tint,vec3(day),.32)*(.088*scatter+.23*shimmer);
   result*=.88;
   float depth=sightBand.z;
   if(depth>0.){

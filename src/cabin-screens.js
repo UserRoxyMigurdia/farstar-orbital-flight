@@ -1,3 +1,5 @@
+import {lunarState,nearMoon} from './lunar.js'
+import {facility} from './earthworks.js'
 import * as T from 'three'
 import {frame,meshAt,origin} from './cabin-kit.js'
 import {AU} from './solar.js'
@@ -10,13 +12,15 @@ const signed=v=>Math.abs(v)<.005?'0.00':(v>0?'+':'')+v.toFixed(2)
 const range=m=>m>=1e10?[(m/AU).toFixed(4),'AU']:m>=10000?[(m/1000).toFixed(m>=1e9?0:1),'km']:[m.toFixed(m>=100?1:2),'m']
 const two=v=>String(Math.floor(v)).padStart(2,'0')
 const time=t=>two(t/3600)+':'+two(t/60%60)+':'+two(t%60)
-const target={port:'天枢',probe:'探测器',ring:'卡西尼缝',relay:'R-17',axis:'测点',wreck:'远星 04'}
+const target={pod:'白鹭救生舱',port:'天枢',probe:'探测器',ring:'卡西尼缝',relay:'R-17',axis:'测点',wreck:'远星 04'}
 function destination(f){
   if(f.air)return f.world.name+'高度'
   if(f.besideIce)return '距环面'
+  if(f.job?.contract)return f.job.contract.name
+  if(f.mark==='moon')return 'Luna / 月球'
   if(f.mark==='world')return f.courseWorld.name
   if(f.mark==='gate')return '星门 / '+(f.lowLink?'近环港':worlds[f.destination].name)
-  return f.mark==='probe'?f.world.satellite:target[f.mark]
+  return f.mark==='probe'?f.world.satellite:facility(f.mark)?.name??target[f.mark]
 }
 
 // All flight instruments share one power-of-two-height, mipmapped LCD atlas.
@@ -86,7 +90,19 @@ export function flightDeck(scene){
   }
   function navigation(f,v){
     const air=f.air
-    panel(destination(f),air?'ATM':f.matching?'归零':f.world.name+'  /  NAV',air?amber:mint)
+    if(nearMoon(f,65000)){
+      const s=lunarState(f)
+      panel('距月面',f.landed?'停泊':f.autopilot?.phase??'月球',mint)
+      number(...range(Math.max(0,s.height)))
+      for(const [i,name,value] of [[0,'下降率',-s.vertical],[1,'横移',s.slide]]){
+        const y=207+i*58
+        text(name,19,y,32,gray)
+        text(signed(value),377,y,44,s.height<100&&value>(i?3:4)?amber:ice,'right',240)
+        text('m/s',492,y,29,gray,'right')
+      }
+      return
+    }
+    panel(destination(f),air?'ATM':f.autopilot?'巡航 '+f.autopilot.rate+'×':f.matching?'归零':f.aligning?'航向跟踪':f.world.name+'  /  NAV',air?amber:mint)
     if(air)number(air.height.toFixed(1),'km')
     else number(...range(f.distance))
     const rate=air?air.descent:f.closing,km=air||v.length()>=1000
@@ -152,7 +168,7 @@ export function flightDeck(scene){
     text('PIT',14,38,25,gray);text((f.pitch*deg).toFixed(1)+'°',14,77,31,ice,'left',111)
     text('ROL',14,131,25,gray);text((f.roll*deg).toFixed(1)+'°',14,170,31,ice,'left',109)
     text(f.modern?(f.helm.damped?'DAMP':'FREE'):'RCS',14,228,25,mint)
-    text((f.modern?f.helm.gain*100:100)+'%',14,267,30,ice)
+    text(f.autopilot?'AUTO':f.helm.gain*100+'%',14,267,30,ice)
     const div=v.length()>=1000?1000:1
     for(const [i,val] of [-v.z,v.x,v.y].entries()){
       text(['FWD','RGT','UP'][i],496,32+i*85,23,gray,'right')
@@ -163,7 +179,7 @@ export function flightDeck(scene){
   let last=-1,key=''
   function update(f,t,lighting){
     const h=f.helm
-    const state=[f.hull,f.body,f.destination,f.mark,f.air?.profile.name,f.cruise,h.preparing,!!h.recovery,h.index,h.damped,f.matching,lighting].join('/')
+    const state=[f.hull,f.body,f.destination,f.mark,f.air?.profile.name,f.cruise,h.preparing,!!h.recovery,h.index,h.damped,f.matching,f.aligning,f.autopilot?.rate,lighting].join('/')
     if(last<=t&&t-last<1/20&&key===state)return
     key=state;last=t
     const v=f.localSpeed
@@ -180,10 +196,10 @@ export function flightDeck(scene){
     text(fleet[f.hull].name,36,107,35,gray)
     rect(279,24,2,96,'#667777')
     if(h.preparing||h.recovery){
-      const n=Math.ceil((h.recovery||h.remaining)-1e-7)
+      const n=h.timerSeconds
       text(h.recovery?'缓冲液回收':h.phase[1],316,54,43,amber)
       text(two(n/60)+':'+two(n%60),838,54,55,amber,'right')
-      strip(316,101,27,524,h.recovery?h.fluid:h.progress,amber,14)
+      strip(316,101,27,524,h.pressureLevel,amber,14)
     }else{
       const alert=f.air?.load>.65||h.stress>1
       text(alert?'警 告':f.cruise?'主驱接通':'MET',315,71,40,alert||f.cruise?amber:gray)

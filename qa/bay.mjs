@@ -8,10 +8,19 @@ await run(async({p,key,val,click,chart,play,shot,ticks,region})=>{
   else await key('b')
   await ticks(1)
   await shot('bay')
-  for(const h of ['transport','falcon','sail','torch','tower','cargo','halo','heavy','keel']){
-    await click('[data-hull="'+h+'"]')
-    await ticks(2)
+  const memory=[]
+  for(let pass=0;pass<2;pass++){
+    for(const h of ['transport','falcon','sail','torch','tower','cargo','halo','heavy','keel']){
+      await click('[data-hull="'+h+'"]')
+      await ticks(96)
+      const {ships,ports,geometries,textures}=await p.locator('#runtime').evaluate(el=>({...el.dataset}))
+      assert.equal(ships,'2')
+      assert.ok(Number(ports)<=2)
+      if(h==='keel')memory.push([Number(geometries),Number(textures)])
+    }
   }
+  assert.deepEqual(memory[1],memory[0])
+  console.log('GPU geometry / texture counts after each hangar tour',memory)
   await click('#board')
   await ticks(1)
   await click('#powerLimit')

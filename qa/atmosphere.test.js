@@ -243,7 +243,7 @@ test('a full-power dive from far Earth orbit gives the pilot time to see all eig
   const f=new Flight(undefined,'heavy')
   assert.ok(f.startFar())
   assert.ok(f.toggleDrive())
-  run(f,15600)
+  run(f,18000)
   const forward=new Set(['KeyW'])
   let start,visible=0
   const stages=new Set()
@@ -257,8 +257,10 @@ test('a full-power dive from far Earth orbit gives the pilot time to see all eig
   }
   assert.equal(f.result,'entryBreakup')
   assert.equal(stages.size,9)
-  assert.ok(f.time-start<.001)
+  // The logarithmic drive reaches the air at ~7,251 km/s. The onboard
+  // clock advances just over a millisecond during the slowed breakup.
+  assert.ok(f.time-start>.001&&f.time-start<.0012)
   assert.ok(visible>5&&visible<7)
-  assert.ok(f.impact.speed>8.2e6)
+  assert.ok(Math.abs(f.impact.speed-7.251e6)<1e4)
   assert.ok(f.impact.height>160)
 })

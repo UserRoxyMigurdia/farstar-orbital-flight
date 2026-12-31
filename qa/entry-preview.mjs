@@ -46,8 +46,8 @@ await run(async({p,chart,key,ticks})=>{
   const completed=once(encoder,'close')
   let frames=0
   async function shoot(id,n){
-    const jpg=await p.evaluate(({n,name,id})=>{
-      window.ticks(n)
+    const jpg=await p.evaluate(async ({n,name,id})=>{
+      await window.ticks(n)
       const source=document.querySelector('#world')
       const film=window.frameCanvas??=document.createElement('canvas')
       film.width=1280;film.height=720

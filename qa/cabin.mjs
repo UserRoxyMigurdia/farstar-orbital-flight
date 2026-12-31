@@ -89,7 +89,7 @@ await run(async({p,click,key,val,shot,ticks,chart})=>{
   await key('c');await key('x');await advance(5400)
   assert.match(await val('pressurePhase'),/缓冲液/)
   await shot('flight-deck-fluid')
-  await advance(9600);assert.equal(await val('remaining'),'T−00:05')
+  await advance(12000);assert.equal(await val('remaining'),'T−00:05')
   await shot('flight-deck-countdown')
   await advance(600);assert.equal(await val('drive'),'主驱 ON')
   await key('x');await key('r');await ticks(2)

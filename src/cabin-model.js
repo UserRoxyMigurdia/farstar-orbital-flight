@@ -294,7 +294,7 @@ function dashboard(k,scene,deck,control){
     }
     for(const {knob,s,orientation} of blocks){
       knob.quaternion.copy(orientation)
-      knob.rotateZ(s<0?light*.93-.93:(f.modern?1-f.helm.index*.4:0))
+      knob.rotateZ(s<0?light*.93-.93:1-f.helm.index*.4)
     }
   }
 }
@@ -378,10 +378,10 @@ export function cabinModel(compact){
   function pickControl(x,y){
     pick.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},eye)
     const id=pick.intersectObjects(targets,false)[0]?.object.name
-    return id&&(modern||id==='lamp'||id==='targetButton')?id:''
+    return id&&(modern||id==='lamp'||id==='targetButton'||id==='powerLimit')?id:''
   }
   const inverse=new T.Quaternion()
-  function draw(renderer,cam,f,time,sun,environment,light,walk){
+  function draw(renderer,cam,f,time,sun,environment,light,walk,offset){
     modern=f.modern
     k.enamel.color.setHex(finishes[f.hull])
     if(eye.aspect!==cam.aspect||eye.fov!==cam.fov){
@@ -391,7 +391,8 @@ export function cabinModel(compact){
     eye.quaternion.multiplyQuaternions(inverse,cam.quaternion)
     const glow=f.air?.glow||0
     const turn=f.spin
-    eye.position.set(-.027*turn.y,.019*turn.x,.004*Math.min(1,f.power))
+    eye.position.set(-.027*turn.y,.019*turn.x,0)
+    if(offset)eye.position.add(offset)
     if(f.air)eye.position.y+=.0027*f.air.buffet*Math.sin(time*78)
     if(walk)eye.position.copy(walk.eye)
     // Leave the forward-only flight view as light as the compact cockpit.

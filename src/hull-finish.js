@@ -267,11 +267,12 @@ export function patina(root,ports,scale){
   const field=exhaustField(ports,scale)
   for(const {material:m} of root.children){
     if(!m?.isMeshStandardMaterial||m.alphaTest||m.isMeshPhysicalMaterial)continue
+    m.exposureField=field
     const contact=m.onBeforeCompile
     m.customProgramCacheKey=()=>'service-hull-v1'
     m.onBeforeCompile=shader=>{
       contact(shader)
-      shader.uniforms.exposureField={value:field}
+      shader.uniforms.exposureField={value:m.exposureField}
       shader.fragmentShader='uniform highp sampler3D exposureField;\n'+shader.fragmentShader
         .replace('#include <metalnessmap_fragment>',`
           #include <metalnessmap_fragment>

@@ -1,5 +1,5 @@
-// Replay recorded input against the offline HTML. Only the animation clock
-// is deterministic. The game exposes no test controller or state overrides.
+// Replay recorded input against the offline HTML with a deterministic clock.
+import {freezeHeartbeat} from './worker-clock.mjs'
 import {chromium} from 'playwright'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
@@ -28,16 +28,17 @@ export async function run(test,{touch=mobile,width=1152,height=720}={}){
   const errors=[]
   p.on('pageerror',e=>errors.push(e.message))
   p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,900))})
+  await p.addInitScript(freezeHeartbeat)
   await p.addInitScript(()=>{
     const pending=[]
     let clock=1000
     performance.now=()=>clock
     window.requestAnimationFrame=fn=>pending.push(fn)
-    window.ticks=n=>{
+    window.ticks=async n=>{
       do{
         const delta=Math.min(n,30)
         clock+=delta*1000/120
-        pending.splice(0).forEach(fn=>fn(clock))
+        for(const fn of pending.splice(0))await fn(clock)
         n-=delta
       }while(n>0)
     }
@@ -46,6 +47,7 @@ export async function run(test,{touch=mobile,width=1152,height=720}={}){
     await p.waitForFunction(()=>document.body.dataset.ready==='1',null,{polling:100,timeout:120000})
     await p.waitForTimeout(720)
     await ticks(0)
+    assert.equal(await p.getAttribute('body','data-physics'),'worker')
   }
   const key=k=>p.keyboard.press(k)
   const val=id=>p.textContent('#'+id)
@@ -96,6 +98,7 @@ export async function run(test,{touch=mobile,width=1152,height=720}={}){
     await p.goto(pathToFileURL(resolve(process.env.GAME||'index.html')).href,{timeout:90000})
     await ready()
     await test({p,key,click,val,region,ready,ticks,play,shot,chart,connect,mark})
+    assert.equal(await p.getAttribute('body','data-physics'),'worker')
     assert.deepEqual(errors,[])
   }catch(e){
     console.error(errors)

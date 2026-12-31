@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {kit,glow} from './hardware.js'
+import {fieldLights,winding} from './field-light.js'
 import {paint} from './canvas.js'
 import {finish as skin,contactShadows} from './surfaces.js'
 import {exhaust} from './transport.js'
@@ -136,6 +137,7 @@ export function starship(){
   hull(enamel,[1.77,0,.938,.62,.235],[2.01,0,.924,.61,.205])
   hull(graphite,[2.03,0,.903,.596,.208],[3.9,0,.78,.371,.104])
   for(let j=0;j<10;j++)box(slate,0,1.096-j*.021,2.14+j*.167,.74-.027*j,.065,.088,.009,.24)
+  const coils=[]
   for(const side of [-1,1]){
     const s=side,x=2.77*s
     // Swept shoulder spars support a pair of independent field assemblies.
@@ -177,6 +179,7 @@ export function starship(){
       const z=3.94+j*.252
       cyl(graphite,x,0,z,1.158,.226,1.195,24)
       ring(j===0?copper:alloy,x,0,z,1.164,.055)
+      if(j!==1)coils.push(winding(1.205,z,j-1,x))
     }
     for(let j=0;j<10;j++){
       const a=j*pi*.2
@@ -265,18 +268,22 @@ export function starship(){
   contactShadows(root)
   const plume=exhaust(root,jets)
   const spill=new T.PointLight(0x9bcfff,0,7)
-  spill.position.set(0,.6,6.6)
+  const lightCoils=fieldLights(root,spill,coils,1.12,[2.77,1.61,4.2])
   root.add(spill)
-  const hot=new T.Color(0xebfaff)
+  const hot=new T.Color(0xebfaff),coast=V()
   root.animate=(t,burn,spin,cruising)=>{
-    const drive=Math.max(0,-burn.z)
+    const field=lightCoils(t,burn,cruising)
+    const drive=cruising?0:Math.max(0,-burn.z)
     const strength=Math.min(1,drive)
     throat.color.setHex(cruising?0x759bc3:0x2c465d).lerp(hot,strength)
-    idle.color.setHex(cruising?0x8bc5f6:0x577084).multiplyScalar(1+drive)
-    for(const c of cores)c.material.opacity=.07+.78*strength
+    idle.color.setHex(0x577084).multiplyScalar(1+drive).lerp(field.tint,field.peak)
+    for(const c of cores)c.material.opacity=.07+.78*strength+.36*field.peak
     for(const c of markers)c.material.opacity=.21+.77*Math.pow(Math.max(0,Math.cos(t*3.43)),22)
-    spill.intensity=drive*9
-    plume(t,burn,spin)
+    if(!cruising){
+      spill.position.set(0,.6,6.6)
+      spill.intensity=drive*9
+    }
+    plume(t,cruising?coast:burn,spin)
   }
   return root
 }

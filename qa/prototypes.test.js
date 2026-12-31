@@ -140,20 +140,20 @@ for(const [hull] of variants){
     assert.equal(f.touchesStation(),true)
   })
 
-  test(hull+' passes the 120 + 10 second interlock, manual descent and overload failure',()=>{
+  test(hull+' passes the 120 + 30 second interlock, manual descent and overload failure',()=>{
     const f=new Flight(undefined,hull)
     assert.ok(f.startFar()&&f.toggleDrive())
     run(f,14400)
-    near(f.helm.remaining,10)
+    near(f.helm.remaining,30)
     assert.ok(!f.cruise&&f.helm.preparing)
-    run(f,1200)
+    run(f,3600)
     assert.ok(f.cruise)
     run(f,mainBurn,'KeyW')
     const fast=f.speed
     assert.ok(fast>5560000)
     run(f,mainBurn,'KeyS')
     for(const burn of trimBurns)run(f,...burn)
-    near(f.altitude,421.29762,.02)
+    near(f.altitude,421.2848,.02)
     assert.equal(f.result,'')
     // Face planetward but accelerate outward so surface contact cannot
     // pre-empt the slower cargo ship's overload.

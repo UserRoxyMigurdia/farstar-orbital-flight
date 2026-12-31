@@ -49,7 +49,7 @@ export function density(profile,km){
   }
 }
 
-function surfaceRadius(w,radial,pole){
+export function surfaceRadius(w,radial,pole){
   return w.eq/Math.sqrt(1+((w.eq/w.polar)**2-1)*radial.dot(pole)**2)
 }
 // Gas co-rotates with the planet, not the circular survey orbit. The

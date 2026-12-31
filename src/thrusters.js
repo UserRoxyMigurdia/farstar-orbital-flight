@@ -1,8 +1,12 @@
 // Conventional engine ratings (N, kg and m/s). The station controller
 // and hand controls use the same jets, propellant and acceleration limits.
-export const keelEngine={dry:10600,forward:91000,reverse:65000,lateral:22000,exhaust:4340}
-const originalEngine={...keelEngine,lateral:44000}
-export const heavyEngine={dry:105000,forward:1140000,reverse:810000,lateral:312000,exhaust:6200}
+// Long-range refit trades dry mass for propellant at constant launch mass.
+// The enlarged feed raises peak flow, not exhaust velocity or tank capacity.
+// Fine control retains the old absolute force on every hull.
+export const trimGain=.075
+export const keelEngine={dry:9400,forward:182000,reverse:130000,lateral:44000,exhaust:4340}
+const originalEngine={...keelEngine,lateral:88000}
+export const heavyEngine={dry:94000,forward:1824000,reverse:1296000,lateral:499200,exhaust:6200}
 
 export function engine(f){
   return f.variant??f.explorer??(f.heavy?heavyEngine:f.keel?keelEngine:originalEngine)

@@ -140,7 +140,7 @@ test('Leaving a dry seat does not start the pump, airborne trials advance and pr
 test('A powered field cut preserves momentum, ignores pilot inputs and leaves all fuel aboard',()=>{
   const f=new Flight(undefined,'heavy')
   f.startFar();f.toggleDrive()
-  advance(f,130);advance(f,4,new Set(['KeyW']))
+  advance(f,150);advance(f,4,new Set(['KeyW']))
   assert.ok(f.power>0&&f.cruise)
   const v=f.v.clone(),p=f.p.clone(),{charge,fuel}=f
   f.leaveSeat()

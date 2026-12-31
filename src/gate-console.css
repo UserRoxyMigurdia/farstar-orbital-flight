@@ -1,0 +1,105 @@
+/* ITA short-range radio and route selector */
+#gateNotice,#gateConsole{--amber:#ecb56b;--steel:#a6b8bf;--line:#8195a043;--face:#0d1519;--ok:#a5d8c7}
+#hud #gateNotice{position:absolute;z-index:2;left:50%;bottom:calc(var(--baseline) + max(100px,12vh));
+  transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:10px 14px;white-space:nowrap;
+  background:#081014ed;text-align:left;border:1px solid #96a5ad70;border-left:3px solid var(--amber);
+  font:14px var(--mono);text-shadow:none;color:#eeeae1;letter-spacing:.035em}
+#hud #gateNotice:hover:not(:disabled){border-color:var(--amber);background:#101a20}
+#gateNotice:disabled{cursor:default;pointer-events:none}
+#gateNotice b{display:block;font-weight:500;margin-top:4px}
+#gateNotice small{font-size:11px;color:var(--steel);letter-spacing:.09em}
+#gateBeacon{height:17px;display:flex;gap:2px;align-items:flex-end}
+#gateBeacon i{width:3px;background:var(--ok);height:100%}
+#gateBeacon i:first-child{height:26%}
+#gateBeacon i:nth-child(2){height:50%}
+#gateBeacon i:nth-child(3){height:75%}
+#gateConnect,#gateSwitch{font-size:13px;color:var(--amber);border-left:1px solid var(--line);padding:4px 0 4px 15px}
+#gateConnect kbd,#gateConsole kbd{font:12px var(--mono);border:1px solid currentColor;padding:1px 5px;letter-spacing:0;border-radius:1px}
+#gateMeter{position:absolute;bottom:0;left:0;background:var(--amber);width:100%;height:2px;transform-origin:left}
+body:has(#gateConsole:not([hidden])) #hud{visibility:hidden}
+#gateConsole{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;
+  background:linear-gradient(90deg,transparent 36%,#02050773 100%);padding:var(--edge);
+  color:#e2e8e8;outline:none;font:14px var(--mono);font-variant-numeric:tabular-nums;z-index:5}
+#gateRack{width:clamp(382px,30vw,466px);max-height:100%;overflow:auto;touch-action:pan-y;
+  background:linear-gradient(135deg,#162026fa,#090f12fc 70%);border:1px solid #79898e91;
+  border-top:2px solid var(--amber);padding:0 22px 20px;box-shadow:0 16px 80px #0009;scrollbar-width:thin}
+#gateRack header,#gateChannel,#gateStats,#gateSelect,#gateApply{display:flex;align-items:center}
+#gateRack header{padding:14px 0;border-bottom:1px solid var(--line);gap:12px;font-size:14px;letter-spacing:.12em}
+#gateRack header svg{width:38px;flex-shrink:0}
+#gateRack small,#gateList span{color:var(--steel);font-size:11px;letter-spacing:.065em}
+#gateRack header small{display:block;font-size:9px;letter-spacing:.045em;margin-top:3px}
+#gateClose{margin-left:auto;font-size:12px;padding:6px;color:#c0cdcf;white-space:nowrap}
+#gateClose kbd{font-size:10px;border-color:#87959d7a}
+#gateChannel{justify-content:space-between;padding:21px 0 15px}
+#gateChannel small{color:var(--amber);letter-spacing:.14em}
+#gateChannel h2{margin:3px 0 0;font:500 23px "Microsoft YaHei UI",sans-serif;letter-spacing:.13em}
+#gateLive{text-align:right}
+#gateLive small{color:var(--steel)}
+#gateLive b{display:block;color:var(--ok);font-size:14px;font-weight:400;margin-top:6px}
+#gateStats{justify-content:space-between;color:var(--steel);font-size:11px;background:#0003;border-block:1px solid var(--line);padding:10px 11px;gap:6px}
+#gateStats b{display:block;font:14px var(--mono);margin-top:4px;color:#dae3e4;letter-spacing:.025em}
+#gateSelect{gap:9px;margin:19px 0 10px;font-size:13px}
+#gateSelect span{margin-left:auto;font-size:11px;color:var(--steel)}
+#gateSelect span:before{content:'';display:inline-block;background:currentColor;width:2px;height:9px;box-shadow:4px 0 currentColor;margin-right:10px}
+#gateList{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#gateList button{display:grid;grid-template-columns:24px auto 1fr;align-items:center;gap:3px;
+  background:#0a1013d1;border:1px solid var(--line);padding:10px 12px;text-align:left}
+#gateList b{font-weight:400;font-size:14px;letter-spacing:.12em}
+#gateList span{grid-area:2 / 2 / auto / 4}
+#gateList small{grid-row:span 2;font-size:11px;color:#819198}
+#gateList i{justify-self:end;width:6px;height:6px;border:1px solid #99a4ab69}
+#gateList .live i{background:var(--ok);border-color:var(--ok)}
+#gateList button[aria-pressed=true]:focus-visible{outline:none}
+#gateList button:hover{border-color:#d4dedea1}
+#gateList button[aria-pressed=true]{background:#edaf5514;border-color:#cea568;color:#ffce89;box-shadow:inset 3px 0 #ecb56b}
+#gateList button[aria-pressed=true] :is(small,span){color:#dbba87}
+#gateConsole button:focus-visible{outline:1px solid #d9e7ef;outline-offset:2px}
+#gateRule{font:12px/1.5 "Microsoft YaHei UI",sans-serif;color:#b5c3ca;margin:13px 0}
+#gateApply{width:100%;padding:13px 15px;justify-content:space-between;background:var(--amber);color:#101617;font-weight:700;letter-spacing:.06em}
+#gateApply:hover:not(:disabled){background:#ffcf8e}
+#gateApply:disabled{background:#263035;color:#9ca9ad;cursor:default}
+#gateApply kbd{font-size:11px}
+@media(pointer:coarse),(max-width:650px){
+  #gateConnect kbd,#gateConsole kbd{display:none}
+  #hud #gateNotice{bottom:auto;top:25%;font-size:13px;padding:8px 12px}
+  #hud:has(#pressure:not([hidden])) #gateNotice{top:36%}
+}
+@media(max-width:650px) and (min-height:561px){
+  #hud #gateNotice{top:max(13vh,96px)}
+  #hud:has(#cruiseStrip:not([hidden])) #gateNotice{top:max(19vh,146px)}
+  #hud:has(#gateNotice:not([hidden])) #event{top:69%}
+}
+@media(max-height:620px){
+  #gateConsole{padding:10px 18px}
+  #gateRack{padding:0 14px 12px}
+  #gateRack header{padding:7px 0}
+  #gateChannel{padding:11px 0}
+  #gateSelect,#gateRule{margin:8px 0}
+  #gateList button{padding:7px 9px}
+  #gateList span{grid-area:1 / 3;font-size:10px}
+  #gateList small{grid-row:1}
+  #gateList i{display:none}
+  #gateClose{min-width:50px}
+}
+@media(max-width:650px){
+  #gateConsole{align-items:flex-end;justify-content:center;padding:10px;background:linear-gradient(transparent,#0407098a)}
+  #gateRack{width:min(100%,414px);padding:0 14px 14px}
+  #gateRack header{padding:8px 0}
+  #gateChannel{padding:12px 0}
+  #gateChannel h2{font-size:20px}
+  #gateStats{padding:8px 10px}
+  #gateSelect,#gateRule{margin:10px 0}
+  #gateList button{padding:7px}
+  #gateClose{padding:10px}
+}
+@media(max-height:460px) and (min-width:550px){
+  #gateStats,#gateChannel small,#gateRack header small{display:none}
+  #gateChannel h2{font-size:17px}
+  #gateChannel{padding:7px 0}
+  #gateSelect{margin-top:2px}
+  #gateConsole{padding:6px}
+  #gateRack{width:345px}
+  #gateRack header svg{height:22px}
+  #gateList button{padding:6px}
+  #gateApply{padding:8px}
+}

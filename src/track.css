@@ -1,0 +1,108 @@
+#strain{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at 50% 47%,transparent 29%,#11090735 58%,#030306de 93%);pointer-events:none}
+#trackPanel{
+  --line:#9dbccb40;--trace:#a1e2db;
+  position:absolute;top:calc(var(--top) + 53px);right:var(--edge);width:310px;
+  color:#c0cdd0;background:linear-gradient(98deg,#071219ef,#050d12de);
+  border:1px solid var(--line);border-top-color:#a3c2c6ba;padding:11px 13px;
+  font:12px/1.5 var(--mono);letter-spacing:.012em;font-variant-numeric:tabular-nums;
+  box-shadow:0 8px 20px #0002;text-shadow:none;pointer-events:none
+}
+#trackPanel b{color:#edf5f4;font-weight:500}
+.trackHead,#trackData>div{display:flex;align-items:baseline;justify-content:space-between}
+.trackHead{letter-spacing:.11em;color:var(--trace)}
+.trackHead b{font-size:13px}
+#flightPlot{display:block;width:100%;height:auto;margin:6px 0 5px;border-block:1px solid var(--line)}
+#trackData{display:grid;grid-template-columns:1fr 1fr;gap:4px 13px;color:#a1b5bf;border-bottom:1px solid var(--line);padding:3px 0 8px;margin-bottom:5px}
+#trackData>div{gap:3px;white-space:nowrap}
+.trackLine{padding-top:3px;white-space:nowrap}
+#trackPanel .caution{color:#ffc18c}
+#trackNext{color:#ebf5f7}
+#trackBurn{color:var(--trace)}
+#trackEngine{margin-top:7px;padding-top:6px;border-top:1px solid var(--line);color:#b9cbd1}
+#thrustStrip{height:3px;background:#8aa5b033;margin-top:6px}
+#thrustStrip i{width:100%;height:100%;display:block;background:repeating-linear-gradient(to right,#a7d9d3 0 8px,transparent 8px 10px);transform-origin:0 0}
+#trackEngine.caution+#thrustStrip i{background-color:var(--warn)}
+#hud:has(#trackPanel:not([hidden])) #objective{display:none}
+#hud:has(#brakePanel:not([hidden])) #flightPlot{height:96px;object-fit:contain}
+@media(max-height:725px),(max-width:960px){
+  #trackPanel{width:275px;font-size:11px;padding:8px 10px;top:calc(var(--top) + 43px)}
+  #flightPlot{height:115px;object-fit:contain}
+  #trackData{gap:2px 9px;padding-bottom:4px}
+  .trackLine{padding-top:1px}
+}
+@media(max-width:740px),(max-height:550px){
+  #trackPanel{width:245px;font-size:10px;line-height:1.45;top:calc(var(--top) + 64px)}
+  #trackData{gap:2px 7px}
+  .trackHead b{font-size:11px}
+  #trackEngine{padding-top:3px;margin-top:3px}
+  #commands{gap:7px}
+}
+@media(max-width:550px){
+  #hud:has(#trackPanel:not([hidden])) :is(#pressure,#referenceFrame,#attitude){display:none}
+  #trackPanel{top:calc(var(--top) + 91px);width:248px}
+  #commands,body.heavy #commands{gap:3px}
+  #commands button,body.heavy #commands button{min-width:28px}
+  #ident{gap:6px}
+}
+@media(max-width:420px){
+  #hud #orbitName{display:none}
+}
+@media(max-height:620px){
+  #hud:has(#brakePanel:not([hidden])) #trackPanel{display:none}
+  #flightPlot{height:84px}
+  #trackPanel{top:calc(var(--top) + 44px)}
+}
+@media(max-height:460px){
+  #trackPanel{width:234px;top:calc(var(--top) + 39px);font-size:10px;line-height:1.32}
+  #flightPlot,#thrustStrip{display:none}
+  .trackHead{border-bottom:1px solid var(--line);padding-bottom:3px;margin-bottom:3px}
+}
+@media(prefers-reduced-motion:reduce){#strain{display:none}}
+
+#trackPanel{z-index:1}
+#trackTrim{color:var(--trace)}
+#trackPanel #trackBurn,#trackPanel #trackFix{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:740px),(pointer:coarse),(max-height:680px){
+  #hud:has(#brakePanel:not([hidden])) #trackPanel{display:none}
+}
+@media(max-width:550px){
+  #hud:has(#trackPanel:not([hidden])) #event{top:48px;max-width:50vw;left:var(--edge);transform:none;font-size:10px}
+  #hud:has(#trackPanel:not([hidden])) #trackPanel{top:calc(var(--top) + 79px)}
+}
+@media(max-height:750px) and (max-width:550px){
+  #flightPlot{height:78px}
+}
+@media(max-width:740px) and (max-height:560px) and (pointer:coarse){
+  #hud.cabin #commands{margin-right:192px}
+  #hud #commands button{min-width:24px}
+  #hud #commands{gap:5px}
+}
+
+#hud:not(.detailed) #trackPanel>:not(#pilotGuide),#hud.detailed #pilotGuide,
+#hud:not(.detailed) #brakePanel :is(.brakeStats,#brakeHold,#brakeTail),#hud.detailed #brakeStrip{display:none}
+#pilotGuide{--cue:#a8e0d2;font:14px/1.5 "Microsoft YaHei UI",sans-serif}
+#pilotGuide.risk{--cue:#ffb289}
+#pilotGuide header{display:flex;justify-content:space-between;color:#d2e3ea;font-size:12px;letter-spacing:.12em}
+#pilotGuide header span{color:#91acb6;font-size:11px}
+#routeView{display:block;width:100%;margin:4px 0 10px}
+#pilotKey{float:left;min-width:40px;text-align:center;margin-right:10px;background:var(--cue);padding:0 6px;color:#0c191f;font:17px/41px var(--mono)}
+#trackPanel #pilotAction{color:var(--cue);font-size:15px}
+#pilotTipText{display:block;color:#c5d4d9;font-size:12px}
+#pilotGuide>div{display:flow-root}
+#pilotMeter,#brakeStrip{height:4px;margin-top:10px;background-color:#93abbe3d}
+#pilotMeter i,#brakeStrip i{display:block;height:100%;transform-origin:left;background:var(--cue,#e6b380)}
+#hud:not(.detailed) #brakeOrder{margin-bottom:4px}
+@media(max-height:570px){
+  #routeView{height:68px;object-fit:contain;margin-block:3px}
+  #pilotGuide header{display:none}
+}
+@media(max-width:550px){
+  #pilotTipText{font-size:11px}
+  #pilotGuide{font-size:12px}
+  #hud:not(.detailed):has(#trackPanel:not([hidden])) #pressure:not(.idle){display:block;left:var(--edge);top:calc(var(--top) + 270px)}
+  #hud:not(.detailed):has(#trackPanel:not([hidden])) :is(#quickJob,#quickRun){display:none}
+}
+
+#hud:not(.detailed):has(#trackPanel:not([hidden])) :is(#braking,#axes,#rangeGroup>div:last-child,#motionGroup>div:last-child){display:none}
+#hud:not(.detailed).guidingWorld :is(#science,#procedure){display:none}
+#hud:not(.detailed).guidingWorld #pressure:not(.idle){min-width:150px}

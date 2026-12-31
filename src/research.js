@@ -6,7 +6,7 @@ export const experiments={
   mercury:{name:'太阳风脉冲',window:[18,8,3],note:'烛照的自检脉冲正常。星门两侧的钟差小于 0.01 秒，不能解释中继失联。'},
   venus:{name:'雷达双视角',baseline:16,note:'云下同一山峰在两幅雷达图上错开了。移动观测点，才能把真正的运动与视差分开。'},
   earth:{name:'校时信标',note:'天枢最后一次收到 04 的时间是 03:17:42。木星的听雷保存了它的载波，土星的牧环截获了一条边带。'},
-  mars:{name:'峡谷立体像对',baseline:24,note:'两帧峡谷影像的时间戳相差 47 秒。丹霞也收到过 R-17 的脉冲，周期一直没变。'},
+  mars:{name:'峡谷立体像对',baseline:24,note:'两帧峡谷影像的时间戳相差 47 秒。'+worlds.mars.satellite+' 也收到过 R-17 的脉冲，周期一直没变。'},
   jupiter:{name:'磁场差分',baseline:30,note:'两端磁场相减，背景噪声消失。远星 04 的主载波稳定在 143.2 MHz，舱外电台另用一个边带。'},
   saturn:{name:'环隙掩星',window:[24,9,8],note:'环隙中的信号清晰可辨。舱外电台只在主载波的下边带发射，频差 400 kHz。1 MHz = 1000 kHz。'},
   uranus:{name:'长基线磁测',baseline:36,note:'长杆两端信号同相。黑影经过时，远处的射电源仍在发射。检查接收端附近的遮挡。'},

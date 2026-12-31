@@ -14,13 +14,13 @@ const definitions=[
     '烛照','ME-01','太阳风与地表光谱','多层陶瓷隔热屏，短翼太阳能阵列','陨坑群在低角度日照下形成清晰的明暗边界。',17,26],
   ['venus','金星',6051.8,6051.8,324858.592,-243.018,.723,2890, .93,0xffdd9c,
     [-.21,.64,.744],[-.22,1,.08],[-.85,.52,.28], [.534,.557],[.005,-.31,-1],
-    '云帆','VE-02','云层测风与雷达测绘','偏置抛物面天线，侧视合成孔径雷达','连续的高空云带覆盖了岩石表面。雷达回波仍能穿透云层。',25,30],
+    'Vento','VE-02','云层测风与雷达测绘','偏置抛物面天线，侧视合成孔径雷达','连续的高空云带覆盖了岩石表面。雷达回波仍能穿透云层。',25,30,'云帆'],
   ['earth','地球',6371,6371,398600.4418,.99726968,1,420, 1,0x83b7ea,
     [.245,.962,.039],[0,1,0],[-1.161,.046,-1],[.5,.5],[0,-.5,-1],
     '望舒','EO-03','海洋观测与交会测距','双翼电源阵列，折叠式平面雷达','海面回波和空间站测距信号均已锁定。',24,30],
   ['mars','火星',3396.19,3376.2,42828.375816,1.02595676,1.524,1840, .89,0xdb926c,
     [.46,.61,.655],[.29,.95,-.03],[-.72,.32,.52],[.306,.44],[-.53,-.22,-1],
-    '丹霞','MA-04','峡谷立体成像','双扇形电池翼，长焦测绘相机','沿峡谷走向的细长阴影可用于反演坡度。',21,28],
+    'Cima','MA-04','峡谷立体成像','双扇形电池翼，长焦测绘相机','沿峡谷走向的细长阴影可用于反演坡度。',21,28,'丹霞'],
   ['jupiter','木星',71492,66854,126712764.1,.41354,5.203,28600, 1.36,0xf0bd94,
     [.34,.62,.709],[.16,.98,.05],[.76,.26,.22],[.364,.388],[-.61,-.12,-1],
     '听雷','JO-05','磁层与微波探测','三臂长翼阵列，屏蔽舱和磁强计长杆','微波通道沿纬向依次扫过多条云带。磁强计读数已同步。',45,51],
@@ -29,15 +29,15 @@ const definitions=[
     '牧环','SO-06','星掩与环系探测','深空高增益天线，放射性同位素电源','掩星曲线记录了主环之间的低密度区域。',25,32],
   ['uranus','天王星',25559,24973,5794556.4,-.71833,19.19,8520, 1.09,0x9acecd,
     [.79,.04,.612],[.97,.15,.25],[.174,.84,.54],[.5,.629],[-.49,-.12,-1],
-    '衡极','UO-07','倾斜磁场梯度测量','双端桁架磁强计，分离式同位素电源','长基线两端的磁场矢量存在稳定偏差。',38,42],
+    'Meru','UO-07','倾斜磁场梯度测量','双端桁架磁强计，分离式同位素电源','长基线两端的磁场矢量存在稳定偏差。',38,42,'衡极'],
   ['neptune','海王星',24764,24341,6836527.10058,.67125,30.07,7790, 1.16,0x7babcb,
     [-.10,.64,.761],[.25,.94,.15],[-.83,.57,.25],[.552,.403],[.067,-.18,-1],
-    '沧溟','NO-08','低温红外与风场成像','分片反射镜，多层遮光帆和同位素电源','高空亮云在暗色涡旋边缘形成断续的条带。',22,28]
+    'Nami','NO-08','低温红外与风场成像','分片反射镜，多层遮光帆和同位素电源','高空亮云在暗色涡旋边缘形成断续的条带。',22,28,'沧溟']
 ]
 export const worlds={}
 for(const [index,row] of definitions.entries()){
   const [id,name,eq,polar,gm,day,au,height,scale,tint,above,north,source,uv,aim,
-    satellite,code,task,hardware,record,span,standoff]=row
+    satellite,code,task,hardware,record,span,standoff,satelliteAlias]=row
   const up=V(...above).normalize(),sun=V(...source).normalize()
   const distance=(eq+height)*1000,mu=gm*1e9
   const rate=Math.sqrt(mu/distance**3)
@@ -64,7 +64,7 @@ for(const [index,row] of definitions.entries()){
   const exit=V(0,0,start)
   const site=id==='earth'?V(311,56,1046):V()
   worlds[id]={id,index:index+1,name,eq,polar,day,au,height,scale:scale*gateFactor,tint,sun,up,rate,radial,axis,omega,frame,mu,
-    longitude:uv[0]-.5,satellite,code,task,hardware,record,span,standoff,gate,exit,site,distance}
+    longitude:uv[0]-.5,satellite,satelliteAlias,code,task,hardware,record,span,standoff,gate,exit,site,distance}
 }
 worlds.hole={id:'hole',index:9,name:'黑洞',task:'引力透镜与深空回执',code:'R-17',scale:gateFactor,tint:0xffbc80}
 export const routes=Object.values(worlds)

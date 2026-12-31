@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {kit,glow} from './hardware.js'
+import {fieldLights,winding} from './field-light.js'
 import {paint} from './canvas.js'
 import {finish as skin,contactShadows} from './surfaces.js'
 
@@ -99,8 +100,8 @@ function markings(){
     c.fillText('ORBITAL   /   08',397,263)
     c.fillRect(54,490,614,7)
     for(let x=57;x<298;x+=8)c.fillRect(x,522,x%5+1,35)
-    c.font='bold 40px Microsoft YaHei, sans-serif'
-    c.fillText('远 星     航 天',395,560)
+    c.font='bold 40px Arial, sans-serif'
+    c.fillText('KESTREL',395,560)
   })
   return new T.MeshStandardMaterial({map,alphaTest:.3,color:0x191c1e,roughness:.72})
 }
@@ -248,12 +249,14 @@ export function kestrel(){
 
   // The steel hoop takes circumferential tension. Separate front and rear
   // banks of field windings sit in replaceable, individually shielded bays.
+  const coils=[]
   jacket(graphite,0,2*pi,4.802,.986,.28,1.29,.099,128)
   for(const side of [-1,1]){
     const f=z=>.28+z*side
     hoop(titanium,4.802,f(.545),.112)
     hoop(nickel,4.738,f(.535),.044)
     hoop(side<0?fieldFore:fieldAft,4.786,f(.682),.059,128)
+    coils.push(winding(4.786,f(.682),side))
     for(let j=0;j<3;j++)hoop(j===1?copper:skin.burnt,5.051+j*.246,f(.669),.095,112)
     hoop(alloy,5.698,f(.563),.127)
     hoop(nickel,5.807,f(.601),.043)
@@ -394,84 +397,27 @@ export function kestrel(){
   }
   contactShadows(root)
   const brighten=plumes(root,jets)
-  const windings=corona(root)
   const spill=new T.PointLight(0xc4dfff,0,9)
-  spill.position.set(0,0,10.802)
+  const light=fieldLights(root,spill,coils,2.05,[5.72,1.65,.28])
   root.add(spill)
-  const cold=new T.Color(0x151922),ice=new T.Color(0xc2e7ff)
+  const cold=new T.Color(0x151922)
   const charcoal=new T.Color(0x141418),hot=new T.Color(0xfff7dc)
   root.animate=(t,burn,torque,cruising)=>{
     // Field mode couples to the whole craft. Firing the rocket in this mode
     // would incorrectly imply a reaction impulse from the high-Δv system.
-    const power=cruising?Math.min(1,burn.length()/2.6):0
+    const field=light(t,burn,cruising)
     const forward=cruising?0:Math.min(1,Math.max(0,-burn.z))
-    const fore=burn.z>=0?1:.38,aft=burn.z<=0?1:.38
-    fieldFore.color.copy(cold).lerp(ice,cruising?.115+power*.885*fore:0)
-    fieldAft.color.copy(cold).lerp(ice,cruising?.115+power*.885*aft:0)
+    fieldFore.color.copy(cold).lerp(field.tint,field.front)
+    fieldAft.color.copy(cold).lerp(field.tint,field.aft)
     mouth.color.copy(charcoal).lerp(hot,Math.sqrt(forward))
-    windings(power*fore,power*aft)
-    spill.position.z=cruising?.28+1.38*(aft-fore):10.802
-    spill.intensity=cruising?power*7:34*forward
+    if(!cruising){
+      spill.position.set(0,0,10.802)
+      spill.intensity=34*forward
+    }
     for(const light of blink)light.material.opacity=.185+.82*Math.pow(Math.max(0,Math.cos(3.27*t)),39)
     brighten(t,burn,torque,cruising)
   }
   return root
-}
-
-// Local optical scatter on the live side of each winding. Projected arc
-// length compensates for foreshortening at tangency. No screen-space trail.
-function corona(parent){
-  const geo=new T.InstancedBufferGeometry(),samples=[]
-  const quad=new T.PlaneGeometry(2,2)
-  geo.setAttribute('position',quad.attributes.position)
-  geo.setIndex(quad.index)
-  const n=176
-  for(const side of [-1,1])for(let i=0;i<n;i++){
-    const a=2*pi*i/n
-    samples.push(Math.cos(a),Math.sin(a),side)
-  }
-  geo.setAttribute('arc',new T.InstancedBufferAttribute(new Float32Array(samples),3))
-  geo.instanceCount=n*2
-  const energy=new T.Vector2()
-  const mesh=new T.Mesh(geo,new T.ShaderMaterial({
-    uniforms:{power:{value:energy}},
-    transparent:true,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false,
-    vertexShader:`
-      #include <common>
-      #include <logdepthbuf_pars_vertex>
-      uniform vec2 power;
-      attribute vec3 arc;
-      varying vec2 offset;
-      varying float strength;
-      void main(){
-        vec4 eye=modelViewMatrix*vec4(arc.xy*4.718,.28+arc.z*.777,1.);
-        vec3 tangent=mat3(modelViewMatrix)*vec3(-arc.y,arc.x,0.);
-        float side=length(cross(normalize(eye.xyz),normalize(tangent)));
-        strength=(arc.z<0.?power.x:power.y)*(.12+.88*side);
-        offset=position.xy;
-        eye.xy+=offset*.95;
-        gl_Position=projectionMatrix*eye;
-        #include <logdepthbuf_vertex>
-      }`,
-    fragmentShader:`
-      #include <logdepthbuf_pars_fragment>
-      varying vec2 offset;
-      varying float strength;
-      void main(){
-        #include <logdepthbuf_fragment>
-        float d=dot(offset,offset);
-        vec3 core=vec3(.16,.32,.5)*exp(-42.*d);
-        vec3 haze=vec3(.017,.044,.09)*exp(-6.*d);
-        gl_FragColor=vec4((core+haze)*strength,1.);
-      }`
-  }))
-  mesh.frustumCulled=false
-  mesh.visible=false
-  parent.add(mesh)
-  return (front,rear)=>{
-    energy.set(front,rear)
-    mesh.visible=front+rear>.01
-  }
 }
 
 // Sparse cross-sections of a vacuum plume. Thruster duty is driven by the

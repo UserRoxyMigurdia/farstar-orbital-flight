@@ -690,3 +690,292 @@ body:not(.heavy) #deckButton,body[data-region=passage] #deckButton{display:none}
   #walkMotion{top:48px}
   #walk.unsafe #walkShip{display:none}
 }
+
+/* The boarding control shares the flight HUD. Movement and hatch controls
+   belong to the walking layer, which hides every thruster control. */
+#evaButton{position:absolute;bottom:calc(14vh + 24px);left:50%;transform:translateX(-50%);
+  border:1px solid #dbb078b0;background:#0b1015df;color:#ffda98;padding:9px 15px;white-space:nowrap;
+  letter-spacing:.08em;font-size:14px;z-index:2}
+#evaButton kbd{font:12px var(--mono);border-color:#c8ab796b;margin-left:10px}
+#walkHatch{color:#ffda98;border-bottom:1px solid #e1b46c;margin-left:auto}
+#walkHatch:not([hidden])+#walkView{margin-left:0}
+#walk.surface header{background:linear-gradient(180deg,#04090ee6,transparent)}
+#walk.surface #walkShip{font:13px var(--mono);letter-spacing:.08em}
+#walk.surface #walkState{font:12px var(--mono);border-left:2px solid #dfa65d;color:#e1c096;
+  padding:5px 9px;letter-spacing:.08em;background:#080f14c9}
+#walk.surface #walkMotion{gap:13px;letter-spacing:.04em;color:#c6d1d3}
+#walk.surface #walkSpeed{color:#daa76a;border-left:1px solid #b4c6cc52;padding-left:13px}
+#walk.surface #walkGuide,#walk.surface #walkLadder,#evaButton{border-left:3px solid #dfb477;
+  background:linear-gradient(105deg,#101a20f2,#070d10f2);font:13px var(--mono);color:#f2d39e}
+#walk.surface #walkView,#walk.surface #walkBack{font:13px var(--mono);padding:7px 10px;
+  border:1px solid #90a3ac57;background:#091015c2}
+#walk.surface #walkBack{border-color:#dbb07885}
+#walk.surface #walkBack:hover,#walk.surface #walkView:hover{background:#222e35}
+#walk.surface #walkAccess{font-variant-numeric:tabular-nums}
+#walk.surface #walkGuide{padding:8px 13px;display:inline-block}
+#walk.surface #walkBack{color:#ffda98}
+#walk.surface.riding :is(#walkPad,#walkBack){visibility:hidden}
+#walkJet{position:absolute;left:var(--edge);top:58px;display:grid;grid-template-columns:auto 86px 4ch;
+  align-items:center;gap:0 10px;padding:6px 10px;border-left:2px solid #b0bec2;
+  background:#070e14d9;font:12px/1.5 var(--mono);letter-spacing:.04em;pointer-events:none}
+#walkJet i{height:4px;background:#66757b68;mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px)}
+#walkJet b{display:block;height:100%;background:currentColor;transform-origin:left}
+#walkPressure{text-align:right}
+#walkJet.active{color:#ffcc87;border-color:currentColor}
+#walkAltitude{grid-column:1/-1;white-space:pre;color:#dee7e9}
+@media(max-width:860px){
+  #walkJet{top:76px;grid-template-columns:auto 70px 4ch}
+}
+#evaActions{display:none}
+#walk #evaPause{position:absolute;inset:0;display:grid;place-items:center;visibility:visible;background:#020508af}
+#walk #resumeEVA{background:#12191ef0;border:1px solid #baac8e;padding:12px 24px}
+@media(pointer:coarse){
+  #evaButton{bottom:auto;top:24%;padding:10px 19px}
+  #evaButton kbd{display:none}
+  #walk.surface #walkAccess{bottom:102px;right:19px}
+  #evaActions{display:flex;gap:9px;position:absolute;right:19px;bottom:34px}
+  #walk #evaActions button{background:#0d151bc9;border:1px solid #d0d8e07d;padding:14px 20px}
+  #walk #walkJump{touch-action:none;-webkit-touch-callout:none;min-width:102px}
+  #walk #evaActions button[aria-pressed=true]{border-color:#ffda98;color:#ffda98}
+  #walk.surface header{gap:9px}
+  #walk.surface #walkGuide{font-size:12px}
+}
+@media(max-width:490px){
+  #walk #walkHatch:not([hidden]){position:absolute;right:84px;top:41px}
+  #walkHatch:not([hidden])+#walkView{margin-left:auto}
+  #walk.surface #walkShip{display:none}
+  #walk.surface #walkView,#walk.surface #walkBack{padding:8px 7px;font-size:12px}
+  #walk.surface #walkState{font-size:11px}
+  #walk.surface #walkAccess{max-width:57vw}
+}
+@media(max-height:440px) and (pointer:coarse){
+  #evaButton{top:28%}
+  #walk.surface #walkAccess{bottom:92px}
+}
+
+/* Optional rescue channel. Keep the flight view clear of briefing text. */
+#quickJob,#jobReadout{
+  position:absolute;left:var(--edge);top:calc(var(--top) + 54px);text-align:left;
+  background:linear-gradient(100deg,#081014e8,#08101490);border-left:2px solid #ebba79;
+  letter-spacing:.06em;padding:11px 16px;line-height:1.45;z-index:1;color:#e5eeee;
+  text-shadow:0 1px 3px #000
+}
+#quickJob{min-width:205px}
+#quickJob:hover,#quickJob:focus-visible{background:#142129e8}
+#quickJob span,#jobReadout header,.dispatchHeading,#dispatch header{
+  display:flex;align-items:center;justify-content:space-between;gap:14px
+}
+#quickJob span{font-size:14px;color:#ffd49b}
+#quickJob kbd{font:13px var(--mono);padding:0 5px;border:1px solid #e5c79982;color:#ffdfa8}
+#quickJob small,#jobRadio{display:block;line-height:1.55;font-size:12px;letter-spacing:.03em;margin-top:4px}
+#hud:not(.detailed) #quickJob:not([hidden])~#pressure.idle,
+#hud:is(.detailed,.cabin) #quickJob,#hud.inJob :is(#chartButton,#journalButton,#drive,#forecastButton,#deckButton,#targetButton:after){display:none}
+#jobReadout{width:min(306px,94vw);background:linear-gradient(100deg,#040b0fed,#070e13b3);border-color:#a3c9c0}
+#jobReadout header{color:#a4d4cc;font-size:12px}
+#jobTime{font:13px var(--mono)}
+.jobBar{margin:7px 0 9px;height:2px;background:#b3ccc740}
+.jobBar i{display:block;width:100%;height:100%;transform-origin:left;background:#a8dfd1}
+#jobAim{display:block;font-size:16px;font-weight:500}
+#jobCue{display:block;font-size:14px;margin-top:4px;color:#ffcf8f}
+#jobReadout.caution{border-color:#ff9976}
+#jobReadout.caution #jobCue{color:#ff9976}
+#jobRadio{border-top:1px solid #b9cbd034;padding-top:6px;margin-top:9px;color:#bdcccd}
+#hud.detailed #jobReadout{top:calc(var(--top) + 166px)}
+#hud.cabin #jobReadout{top:20vh}
+#hud.inJob:not(.detailed) #science{display:none}
+#hud.inJob #targetButton{opacity:1}
+#hud.inJob #targetButton:disabled{cursor:default}
+#dispatch{padding:26px 34px;width:min(94vw,570px);max-height:95vh;overflow:auto;touch-action:pan-y;
+  background:linear-gradient(145deg,#111b21f7,#0b1015fa 68%);border:1px solid #bed3d52e;
+  box-shadow:0 12px 80px #0009;color:#dfe9eb}
+#dispatch header{font-size:12px;letter-spacing:.14em;color:#9dbab9}
+#dispatchClose{font:24px/1 var(--mono);padding:4px 8px}
+#dispatch h1{font-size:26px;margin:8px 0;font-weight:500;letter-spacing:.12em}
+#jobCount{color:#acbbb9;font:13px var(--mono)}
+#dispatch p{color:#c7cecf;margin:0 0 18px;line-height:1.7;font-size:14px}
+.dispatchRows{border-bottom:1px solid #afc7ca29}
+.dispatchRows button{width:100%;display:grid;grid-template-columns:95px 1fr auto;gap:12px;
+  align-items:center;text-align:left;padding:13px 10px 13px 6px;border-top:1px solid #b6cbd22e}
+.dispatchRows button[aria-current=true]{background:#7ebbb414;box-shadow:inset 2px 0 #93bfb7}
+.dispatchRows button:hover,.dispatchRows button:focus-visible{background:#adc9cd22}
+.dispatchRows strong{color:#f0f2f2;letter-spacing:.1em;font-weight:500;font-size:16px}
+.dispatchRows small{display:block;font-size:13px;margin-top:4px;color:#b9c8cb}
+.dispatchRows .bonus{font-size:11px;color:#c2a779}
+.dispatchRows b{color:#a0c9c2;font-size:12px;font-weight:500;text-align:right;white-space:nowrap}
+.dispatchRows b small{font-size:11px;color:#98a9aa}
+.dispatchRows svg{width:100%;stroke:#87a4af;fill:none;stroke-width:1.25}
+.dispatchRows .line{stroke:#f2c388;stroke-width:1.7}
+#dispatch footer{font-size:12px;line-height:1.8;color:#b8c5c6;margin-top:16px}
+#dispatch footer span{color:#8e9fa5}
+@media(max-width:740px),(pointer:coarse){
+  #dispatch{padding:15px}
+  .dispatchRows button{grid-template-columns:min(16vw,76px) 1fr auto;gap:7px;padding:12px 5px}
+  .dispatchRows strong{font-size:14px}
+  .dispatchRows small{font-size:12px}
+  #quickJob,#jobReadout{top:calc(var(--top) + 50px);padding:8px 11px}
+  #quickJob span,#jobCue,#jobAim{font-size:13px}
+  #jobReadout{width:260px}
+  #hud.cabin #jobReadout{top:max(75px,18vh)}
+  #jobReadout header,#jobReadout small,#quickJob small{font-size:11px}
+}
+@media(pointer:coarse){
+  #quickJob kbd,#dispatch footer span{display:none}
+  #quickJob span:after{content:'›';font:18px/1 var(--mono)}
+}
+@media(max-height:580px){
+  #jobReadout{top:calc(var(--top) + 35px)}
+  #hud.detailed #jobReadout{top:calc(var(--top) + 36px);left:auto;right:var(--edge)}
+  #jobRadio,#hud.detailed.inJob #objective{display:none}
+  #hud.cabin #jobReadout{top:20vh}
+}
+#fastPrep{margin-top:7px;padding:5px 9px;color:#bbded8;border:1px solid #a6c3c660;font-size:12px;letter-spacing:.06em}
+#fastPrep[aria-pressed=true]{color:#ffd08d;border-color:currentColor}
+#hud.inJob #jobReadout{pointer-events:none}
+@media(max-width:680px){
+  #hud.inJob:has(#trackPanel:not([hidden])) #jobReadout{display:none}
+}
+@media(pointer:coarse) and (orientation:portrait){
+  #hud.inJob:not(.cabin) #jobReadout{top:84px}
+  #hud.inJob.cabin #jobReadout{top:max(104px,19vh)}
+}
+
+#commands :is(#autoHeading,#autopilot){white-space:nowrap}
+#commands i{font:12px var(--mono);color:#9caea9}
+#commands :is(#autoHeading,#autopilot)[aria-pressed=true]{color:#a4f1e1;box-shadow:0 1px currentColor}
+#commands #autoHeading:disabled{opacity:.5}
+#targetMenu #facilityMenu{border-top:1px solid #9dbdb93d;color:#b1dad4}
+@media(max-width:900px),(pointer:coarse){
+  #commands i{display:none}
+}
+@media(max-width:740px){
+  #commands{gap:7px}
+  #commands button{white-space:nowrap}
+}
+@media(max-width:560px){
+  #commands{gap:4px}
+  #commands button{min-width:29px}
+}
+
+/* One fixed rail. The thumb follows the requested rate, the number the
+   actual simulation clock. Keep the entire 40 px band draggable. */
+#cruiseStrip{
+  position:absolute;z-index:2;left:50%;transform:translateX(-50%);
+  bottom:max(5px,calc(var(--baseline) - 5px));width:min(374px,calc(100vw - 28px));
+  display:grid;grid-template-columns:78px 1fr 78px;align-items:center;
+  color:#ddedea;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 6px #000;
+  background:linear-gradient(90deg,transparent,#070e13a6 19% 81%,transparent)
+}
+#cruisePhase{font-weight:400;font-size:12px;letter-spacing:.05em;text-align:right;margin-right:12px}
+#warpRail{position:relative;min-width:0;color:#9ce6d5}
+#warpRail::before,#warpRail::after{content:"";position:absolute;pointer-events:none;top:50%;left:5px;right:5px}
+#warpRail::before{height:2px;margin-top:-1px;background:linear-gradient(to right,currentColor var(--fill),#b7d9dc61 var(--fill))}
+#warpRail::after{height:8px;margin-top:-4px;background:repeating-linear-gradient(to right,#d7eeeebb 0 1px,transparent 1px 25%);border-right:1px solid #d7eeeebb}
+#warpSlider{appearance:none;display:block;position:relative;z-index:1;background:none;
+  width:100%;height:40px;margin:0;cursor:ew-resize;touch-action:none;pointer-events:auto}
+#warpSlider::-webkit-slider-thumb{appearance:none;width:10px;height:14px;border:1px solid #0c2529;background:#aeefdf;box-shadow:0 0 7px #91fce15c}
+#warpSlider::-moz-range-thumb{box-sizing:border-box;border-radius:0;width:10px;height:14px;border:1px solid #0c2529;background:#aeefdf}
+#warpSlider:focus-visible{outline:1px solid #9ce6d599;outline-offset:-4px}
+#warp{padding:0 0 0 12px;height:40px;line-height:1;text-align:left;text-shadow:inherit}
+#warpRate{font:16px/1.1 var(--mono);color:#abf0e0}
+#warp.limited #warpRate{color:var(--warn)}
+#warpLimit{display:block;margin-top:2px;font-size:10px;color:#bfd4d6}
+@media(min-width:960px) and (pointer:fine) and (min-height:561px){
+  #hud.automatic:not(.cabin) #event{bottom:calc(var(--baseline) + 42px)}
+}
+@media(max-width:959px) and (pointer:fine){
+  #hud.automatic:not(.cabin) #telemetry{bottom:calc(var(--baseline) + 42px)}
+}
+@media(pointer:coarse){
+  #cruiseStrip{bottom:max(1px,env(safe-area-inset-bottom));width:min(344px,calc(100vw - 18px));grid-template-columns:72px 1fr 72px}
+  #warpSlider,#warp{height:44px}
+  #cruisePhase{font-size:11px;letter-spacing:0;margin-right:9px}
+}
+@media(pointer:coarse) and (max-width:720px){
+  #hud.automatic #touch{bottom:calc(46px + env(safe-area-inset-bottom))}
+  #hud.automatic #telemetry{bottom:calc(64px + 3 * var(--button-h) + env(safe-area-inset-bottom))}
+}
+#hud.automatic :is(#quickJob,#quickRun){display:none}
+@media(max-width:959px),(pointer:coarse),(max-height:560px){
+  #hud.automatic #pressure{top:calc(var(--top) + 90px)}
+  #hud.automatic #event{top:33%}
+  #hud.automatic.detailed #event{top:max(48%,calc(var(--top) + 320px))}
+}
+@media(max-width:560px){
+  #hud.automatic:has(#trackPanel:not([hidden])) #trackPanel{top:calc(var(--top) + 95px)}
+  #hud.automatic:has(#trackPanel:not([hidden])) #pressure:not(.idle){top:calc(var(--top) + 294px)}
+  #hud.automatic:has(#trackPanel:not([hidden])) #event{top:auto;bottom:26%;max-width:90vw}
+  #hud #commands{gap:3px}
+  #hud #commands button{min-width:27px}
+  #hud #ident{gap:5px}
+}
+@media(max-width:420px){
+  #hud #commands button{min-width:24px;letter-spacing:0}
+  #hud #commands{gap:3px}
+  #hud #ident #helm{gap:4px}
+  #hud #ident :is(#drive,#powerLimit,#damping){font-size:11px;letter-spacing:0}
+  #hud #how{display:none}
+}
+@media(max-width:355px){
+  #hud #commands button{font-size:11px;min-width:22px}
+  #hud #commands{gap:2px}
+  #hud #ident #powerLimit{min-width:0}
+}
+@media(pointer:coarse) and (min-height:561px){
+  #hud.automatic #trackPanel{top:calc(var(--top) + 93px)}
+  #hud.automatic.cabin #touch>:is(#touchLook,#hold,#touchCamera,#touchLens){top:34px}
+  #hud.automatic #touch #touchLens{right:40px}
+  #hud.automatic #touch #touchCamera{right:80px}
+  #hud.automatic #touch #touchLook{right:120px}
+  #hud.automatic.detailed #attitude{top:calc(100% + 48px)}
+  #hud.automatic.detailed #referenceFrame{top:calc(100% + 70px)}
+  #hud.automatic.detailed #pressure{top:calc(var(--top) + 255px)}
+}
+@media(max-height:560px) and (pointer:coarse){
+  #hud #commands,#hud.cabin #commands{gap:3px}
+  #hud #commands button{min-width:25px}
+  #hud.automatic #event,#hud.automatic.detailed #event{top:50%;font-size:11px}
+  #hud.automatic.detailed :is(#referenceFrame,#attitude){display:none}
+  #hud.automatic.detailed #pressure{top:calc(var(--top) + 90px)}
+}
+
+/* The interlock clock stays on the pilot's centreline, including free look.
+   Override side-panel placement while the same instrument shows T-minus. */
+#hud.counting{--count-top:calc(var(--top) + 46px)}
+#hud.counting.detailed{--count-top:calc(var(--top) + 73px)}
+#hud.counting #pressure{
+  display:block!important;top:var(--count-top)!important;left:50%!important;transform:translateX(-50%);
+  width:216px;padding:6px 14px 8px;text-align:center;border:0;z-index:2;
+  background:linear-gradient(90deg,#080c10a6,#080c10ed 30% 70%,#080c10a6);
+  color:#ffca79;text-shadow:0 1px 3px #000;pointer-events:none
+}
+#hud.counting #pressure.urgent{color:#ff885e}
+#hud.counting #pressure>div:first-child{display:block}
+#hud.counting #pressurePhase{display:block;font-size:11px;letter-spacing:.24em}
+#hud.counting #remaining{display:block;font:600 29px/1.18 var(--mono);letter-spacing:.05em}
+#hud.counting #meter{
+  margin-top:3px;height:3px;
+  mask:repeating-linear-gradient(90deg,#000 0 calc(100% / 30 - 1px),transparent 0 calc(100% / 30))
+}
+#hud.counting #procedure{font-size:11px;color:#dde0df;margin-top:5px}
+#hud.counting.cabin{--count-top:max(19vh,calc(var(--top) + 46px))}
+#hud.counting.cabin.detailed #attitude{top:calc(100% + 9px)}
+#hud.counting.cabin #event{top:max(23%,calc(var(--count-top) + 95px))}
+@media(max-width:840px),(max-height:560px){
+  #hud.counting #pressure{width:184px;padding:4px 10px 6px}
+  #hud.counting #remaining{font-size:24px}
+  #hud.counting #procedure{font-size:10px}
+  #hud.counting #event{top:max(30%,calc(var(--count-top) + 80px))}
+}
+@media(max-width:790px) and (min-height:561px){
+  #hud.counting,#hud.counting.detailed{--count-top:calc(var(--top) + 92px)}
+  #hud.counting.cabin{--count-top:max(19vh,calc(var(--top) + 92px))}
+  #hud.counting:has(#trackPanel:not([hidden])) #trackPanel{top:calc(var(--count-top) + 82px)}
+  #hud.counting.detailed :is(#referenceFrame,#attitude){display:none}
+}
+@media(max-height:560px){
+  #hud.counting #procedure{display:none}
+  #hud.counting #event{top:max(44%,calc(var(--count-top) + 66px))}
+}
+@media(max-width:740px) and (max-height:560px){
+  #hud.counting:has(#trackPanel:not([hidden])) #trackPanel{top:calc(var(--count-top) + 64px)}
+}

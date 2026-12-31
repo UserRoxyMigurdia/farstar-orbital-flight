@@ -73,7 +73,7 @@ test('local free flight has tidal drift, a stable radial mode and conserved Jaco
 test('remaining delta-v is calculated from propellant and decreases with a burn',()=>{
   const f=new Flight(undefined,'transport')
   const start=f.deltaV
-  near(start,4340*Math.log(13000/10600))
+  near(start,4340*Math.log(13000/9400))
   f.started=true
   f.advance(new Set(['KeyW']))
   assert.ok(f.deltaV<start)

@@ -67,7 +67,8 @@ test('matching uses limited body jets, propellant and all three axes, without co
   const spec=engine(f)
   const cost=f.burn.manhattanLength()*spec.forward*stepSize/spec.exhaust
   assert.ok(Math.abs(reference.fuel-f.fuel-cost)<1e-9)
-  assert.ok(f.v.distanceTo(v)<.07&&f.speed>5)
+  const peak=Math.hypot(spec.reverse,spec.lateral,spec.lateral)/f.mass
+  assert.ok(f.v.distanceTo(v)<peak*stepSize+.0001&&f.speed>5)
   run(f,600,'Enter')
   assert.ok(f.speed<1e-6&&f.q.angleTo(q)<1e-6)
   assert.ok(f.p.x>8&&f.p.y<2&&f.p.z<43)
@@ -85,7 +86,7 @@ test('Space can brake early, respects the throttle and stops firing on release o
   f.v.set(0,0,-12)
   f.helm.step(-1)
   run(f,120,'Space')
-  assert.ok(f.matching&&f.speed>8&&f.speed<9)
+  assert.ok(f.matching&&f.speed>6.8&&f.speed<7)
   run(f,20)
   assert.ok(f.power===0&&!f.matching)
   run(f,30,'Space','KeyW')

@@ -5,11 +5,12 @@ import assert from 'node:assert/strict'
 
 await run(async({p,key,play,region})=>{
   if(process.argv.includes('--first'))await key('c')
+  await key('[')
   for(const [route,tape] of Object.entries(travel)){
     const dest=route.split('-')[1]
     await key('g')
     await play(tape.slice(0,-1))
-    const shots=await p.evaluate(total=>{
+    const shots=await p.evaluate(async total=>{
       const copy=document.createElement('canvas')
       copy.width=innerWidth;copy.height=innerHeight
       const ctx=copy.getContext('2d',{alpha:false})
@@ -18,12 +19,12 @@ await run(async({p,key,play,region})=>{
       let last=0
       for(const offset of offsets){
         const tick=total-696+offset
-        window.ticks(tick-last)
+        await window.ticks(tick-last)
         last=tick
         ctx.drawImage(document.querySelector('#world'),0,0,copy.width,copy.height)
         images.push(copy.toDataURL('image/jpeg',.94).split(',')[1])
       }
-      window.ticks(total-last)
+      await window.ticks(total-last)
       return images
     },tape.at(-1)[0])
     assert.equal(await region(),dest)

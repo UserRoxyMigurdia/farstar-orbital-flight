@@ -1,4 +1,5 @@
 // Fixed test inputs, [number of physics ticks, simultaneously held keys].
+// Recorded on YX-07 / YX-07S at 91 kN. Select 50% thrust before playback.
 // No access to the game state, no feedback loop. Only imported by QA.
 export const codes={w:'KeyW',s:'KeyS',a:'KeyA',d:'KeyD',q:'KeyQ',e:'KeyE',z:'KeyZ',l:'ArrowLeft',r:'ArrowRight',u:'ArrowUp',b:'ArrowDown',x:'Space',k:'Comma',m:'Period'}
 export const direct=[[15,"aqw"],[43,"qw"],[356,"w"],[6810,""],[520,"s"],[42,"qs"],[14,"aqs"],[152,""],[380,"x"]]

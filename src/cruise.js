@@ -3,7 +3,7 @@ import {worlds} from './system.js'
 
 // The field drive is fictional. It acts on the entire craft like a uniform
 // external field. SI seconds, positions and the orbital equations never change.
-export const fieldAcceleration=16000,fieldCapacity=4e6
+export const fieldAcceleration=16000,fieldCapacity=8e6
 const saturn=worlds.saturn
 const V=(...a)=>new Vector3(...a)
 export const division={inner:117630e3,outer:122000e3,radius:119900e3}

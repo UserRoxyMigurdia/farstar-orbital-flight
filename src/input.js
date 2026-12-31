@@ -8,7 +8,7 @@ export const heavyKey=(code,classic)=>classic?legacyHeavy[code]??code:code
 
 // Keep each finger and the keyboard independent. A release only clears the
 // command if no other input source is still holding it.
-export function flightInputs({canvas,world,keys,press,unlock,heavy,paused,canMark,mark,steer,external,resetView,engage,notify,operate}){
+export function flightInputs({canvas,world,keys,press,changed=()=>{},unlock,heavy,paused,canMark,mark,steer,external,resetView,engage,notify,operate}){
   const {view}=world
   const held=new Map(),pointers=new Map()
   const buttons=[...document.querySelectorAll('#touch [data-key]')]
@@ -49,8 +49,10 @@ export function flightInputs({canvas,world,keys,press,unlock,heavy,paused,canMar
     if(codes)held.set(source,codes)
     else held.delete(source)
     const active=new Set([...held.values()].flat())
+    const update=active.size!==keys.size||[...active].some(code=>!keys.has(code))
     for(const code of keys)if(!active.has(code))keys.delete(code)
     for(const code of active)if(!keys.has(code))press(code)
+    if(update)changed()
     for(const el of buttons)el.classList.toggle('active',keys.has(command(el)))
   }
   const locked=()=>document.pointerLockElement===canvas
@@ -90,7 +92,8 @@ export function flightInputs({canvas,world,keys,press,unlock,heavy,paused,canMar
   }
   function clear(){
     release()
-    pointers.clear();held.clear();keys.clear()
+    pointers.clear();held.clear()
+    if(keys.size){keys.clear();changed()}
     canvas.title='';canvas.style.cursor=''
     for(const el of buttons)el.classList.remove('active')
   }

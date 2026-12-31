@@ -1,10 +1,11 @@
 import {accretion} from './accretion.js'
 import {passage} from './passage.js'
+import {lunarGateGLSL} from './lunar-gate-glsl.js'
 
 // Schwarzschild lens in units of the horizon radius. Each camera ray is traced
 // in its orbital plane. Integrate emission and absorption along the curved ray.
 export const lensing=/* glsl */`
-uniform float probePass, orbitRadius, deep, aperture, animation, gateRadius;
+uniform float orbitRadius, deep, aperture, animation, gateRadius;
 uniform vec3 gatePos, gateNormal, gateRight, gateUp;
 uniform sampler2D eddies;
 uniform mat3 sight;
@@ -164,9 +165,11 @@ vec3 blackHole(vec3 observerRay,out float scatter){
 }
 
 ${passage}
+${lunarGateGLSL}
 // A finite circular entrance in world space. The view on the far side is
 // mapped by the local gate basis, so moving sideways changes its perspective.
 vec3 gateway(inout vec3 rd,inout bool remote){
+  if(selenePhase>=-1.)return seleneWindow(rd,remote);
   vec3 color=vec3(0.);
   float denom=dot(rd,gateNormal);
   if(abs(denom)<.00001)return color;

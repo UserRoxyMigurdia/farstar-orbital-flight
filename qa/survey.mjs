@@ -9,6 +9,7 @@ await run(async({p,ticks,key,click,val,mark,ready,play,shot,connect,region})=>{
   await journal()
   await shot('empty-log')
   await close()
+  await key('[')
   for(const [name,tape] of Object.entries(campaign)){
     const dest=name.split('-')[1]
     if(dest&&dest.length>1){

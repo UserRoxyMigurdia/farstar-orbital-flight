@@ -14,7 +14,7 @@ export function courseFacts(f,w){
 }
 
 const tau=2*Math.PI
-export function solarChart(canvas,f,select){
+export function solarChart(canvas,f,select,portrait){
   const g=canvas.getContext('2d')
   let selected,center,points=[]
   function draw(){
@@ -67,37 +67,44 @@ export function solarChart(canvas,f,select){
     g.setLineDash([])
     dot(ox,oy,8,'#f9be6a20');dot(ox,oy,3.6,'#ffe0a6')
     for(const {x,y,w} of points){
-      dot(x,y,5,'#050a0e')
-      dot(x,y,3.3,'#'+w.tint.toString(16).padStart(6,'0'))
+      const image=portrait?.(w)
+      if(image){
+        const size=(w.index===6?44:w.index>=5?33:25)*(height<220?.75:1)
+        g.drawImage(image,x-size/2,y-size*.285,size,size*.57)
+      }else{
+        dot(x,y,5,'#050a0e')
+        dot(x,y,3.3,'#'+w.tint.toString(16).padStart(6,'0'))
+      }
     }
     g.strokeStyle=accent
-    g.beginPath();g.arc(target.x,target.y,7,0,tau);g.stroke()
+    g.beginPath();g.arc(target.x,target.y,11,0,tau);g.stroke()
     function diamond(x,y,r){
       g.strokeStyle=ink
       g.beginPath();g.moveTo(x,y-r);g.lineTo(x+r,y);g.lineTo(x,y+r);g.lineTo(x-r,y)
       g.closePath();g.stroke()
     }
-    diamond(own.x,own.y,11)
+    diamond(own.x,own.y,13)
     const compact=width<430||height<180
     const font=compact?11:13
-    g.font=font+'px Consolas, monospace'
+    g.font=font+'px "Microsoft YaHei UI",sans-serif'
     g.textBaseline='middle';g.textAlign='center'
-    // Place numbered labels away from other bodies, including close conjunctions.
+    // Place planet names away from other bodies, including close conjunctions.
     const occupied=[...points,own,center]
     for(const point of points){
       const {x,y,w}=point
-      for(let i=0;i<16;i++){
-        const a=(i%8)*tau/8
-        point.lx=x+(i<8?21:34)*Math.cos(a)
-        point.ly=y+(i<8?17:30)*Math.sin(a)
-        if(point.lx>10&&point.lx<width-10&&point.ly>9&&point.ly<height-9&&
-          !occupied.some(p=>Math.abs(point.lx-p.x)<18&&Math.abs(point.ly-p.y)<14))break
+      for(let i=0;i<40;i++){
+        const a=(i%8)*tau/8,r=Math.floor(i/8)
+        point.lx=x+(32+10*r)*Math.sin(a)
+        point.ly=y+(19+9*r)*Math.cos(a)
+        if(point.lx>23&&point.lx<width-23&&point.ly>10&&point.ly<height-10&&
+          !occupied.some(p=>Math.abs(point.lx-p.x)<(p.w?31:42)&&Math.abs(point.ly-p.y)<16))break
       }
+      if(Math.hypot(x-point.lx,y-point.ly)>34)line(x,y,point.lx,point.ly,'#a4bfd973')
       occupied.push({x:point.lx,y:point.ly})
       g.lineWidth=3;g.strokeStyle='#091119'
-      g.strokeText('0'+w.index,point.lx,point.ly)
+      g.strokeText(w.name,point.lx,point.ly)
       g.fillStyle=w===selected?accent:'#c0cdd8'
-      g.fillText('0'+w.index,point.lx,point.ly)
+      g.fillText(w.name,point.lx,point.ly)
       g.lineWidth=1
     }
     const left=width*.055,bottom=height-17
@@ -105,7 +112,7 @@ export function solarChart(canvas,f,select){
     g.textAlign='left';g.fillStyle=ink
     g.fillText('本船',left+18,bottom)
     g.textAlign='right';g.fillStyle='#9aaab9'
-    g.fillText('径向压缩',width-left,bottom)
+    g.fillText('示意距离',width-left,bottom)
   }
   canvas.addEventListener('click',e=>{
     const {left,top}=canvas.getBoundingClientRect()

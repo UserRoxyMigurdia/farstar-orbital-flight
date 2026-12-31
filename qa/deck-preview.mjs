@@ -70,8 +70,8 @@ await run(async({p,key,ticks})=>{
         await ticks(step)
         image=await p.screenshot({type:'jpeg',quality:95})
       }else{
-        const jpg=await p.evaluate(n=>{
-          window.ticks(n)
+        const jpg=await p.evaluate(async n=>{
+          await window.ticks(n)
           return document.querySelector('#world').toDataURL('image/jpeg',.961).split(',')[1]
         },step)
         image=Buffer.from(jpg,'base64')

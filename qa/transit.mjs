@@ -6,6 +6,7 @@ await run(async({p,mark,ticks,play,shot,region,val,key})=>{
   await ticks(600)
   assert.equal(await val('fuel'),'100.0')
   await key('c')
+  await key('[')
   for(const [name,tape] of Object.entries(travel)){
     await mark('gate')
     await play(tape.slice(0,-1))

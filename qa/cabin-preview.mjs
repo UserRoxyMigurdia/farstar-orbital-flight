@@ -74,8 +74,8 @@ await run(async({p,key,ticks,chart,val})=>{
           const dip=curve(i,70,112)-curve(i,119,151)
           await p.mouse.move(640-251*port,360+26*port+134*dip)
         }
-        const jpg=await p.evaluate(n=>{
-          window.ticks(n)
+        const jpg=await p.evaluate(async n=>{
+          await window.ticks(n)
           return document.querySelector('#world').toDataURL('image/jpeg',.964).split(',')[1]
         },step)
         if(!ff.stdin.write(Buffer.from(jpg,'base64')))await once(ff.stdin,'drain')

@@ -42,6 +42,7 @@ async function sample(name,rectangles){
   await key('c')
   await ticks(36)
   await sample('orbital',[{label:'planet',clip:[36,614,310,100]},{label:'stars',clip:[785,22,480,154]},{label:'habitat',clip:[467,238,337,248]}])
+  await key('[')
   await play(travel['earth-hole'])
   assert.equal(await region(),'hole')
   await sample('accretion',[{label:'disk',clip:[172,155,732,325]}])

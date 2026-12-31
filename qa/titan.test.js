@@ -14,20 +14,30 @@ function near(actual,expected,error){
 function ready(){
   const f=new Flight(undefined,'heavy')
   assert.ok(f.startFar()&&f.toggleDrive())
-  run(f,130*120)
+  run(f,150*120)
   assert.ok(f.cruise&&!f.helm.interlock)
   return f
 }
 
-// Independent impulse and first moment of an 8 s quartic field burn.
+// Independent impulse and first moment of the two logarithmic coils.
 // The integral of t*a(t) is the distance travelled while braking to zero.
+const rating=t=>29965/(1+t/.5)+90000/(1+t/144)
 function impulse(t){
-  const r=Math.min(8,t)
-  return 2*r+79998*r**5/(5*8**4)+80000*(t-r)
+  const r=Math.min(t,144)
+  return 29965*.5*Math.log1p(r/.5)+90000*144*Math.log1p(r/144)+rating(144)*(t-r)
 }
 function stopRange(t){
+  const r=Math.min(t,144)
+  const moment=tau=>tau*(r-tau*Math.log1p(r/tau))
+  return 29965*moment(.5)+90000*moment(144)+rating(144)*(t*t-r*r)/2
+}
+function sideImpulse(t){
   const r=Math.min(8,t)
-  return r*r+79998*r**6/(6*8**4)+40000*(t*t-r*r)
+  return .11*r+4399.89*r**5/(5*8**4)+4400*(t-r)
+}
+function sideRange(t){
+  const r=Math.min(8,t)
+  return .055*r*r+4399.89*r**6/(6*8**4)+2200*(t*t-r*r)
 }
 
 test('the heavy controls use mouse or arrow yaw, A/D lateral and both Shift/Ctrl pairs for vertical thrust',()=>{
@@ -59,7 +69,7 @@ test('the heavy controls use mouse or arrow yaw, A/D lateral and both Shift/Ctrl
   }
 })
 
-test('preparation takes 120 s then counts down 10 s and requires a fresh thrust command',()=>{
+test('preparation takes 120 s then counts down 30 s and requires a fresh thrust command',()=>{
   const f=new Flight(undefined,'heavy')
   f.startFar()
   assert.ok(f.toggleDrive())
@@ -77,13 +87,16 @@ test('preparation takes 120 s then counts down 10 s and requires a fresh thrust 
   near(h.remaining,stepSize,1e-8)
   run(f,1)
   assert.equal(h.progress,1)
-  assert.equal(h.remaining,10)
-  run(f,1199,'KeyW')
-  assert.ok(!f.cruise&&h.preparing&&h.acceleration<10)
+  assert.equal(h.remaining,30)
+  assert.equal(h.finalSeconds,30)
+  run(f,3599,'KeyW')
+  assert.equal(h.finalSeconds,1)
+  assert.ok(!f.cruise&&h.preparing&&h.acceleration>14&&h.acceleration<16)
   assert.equal(f.charge,reserve)
   run(f,1,'KeyW')
   assert.ok(f.cruise&&!h.preparing&&h.interlock)
   assert.equal(h.remaining,0)
+  assert.equal(h.finalSeconds,0)
   run(f,120,'ShiftRight')
   assert.equal(f.power,0)
   assert.equal(f.charge,reserve)
@@ -92,7 +105,7 @@ test('preparation takes 120 s then counts down 10 s and requires a fresh thrust 
   run(f,1,'KeyW')
   near(h.acceleration,impulse(stepSize)/stepSize,1e-8)
   run(f,960,'KeyW')
-  near(h.acceleration,fieldThrust,1e-8)
+  near(h.acceleration,(impulse(8+stepSize)-impulse(8))/stepSize,1e-6)
 })
 
 test('cancelling, changing training or transiting never bypasses the crew sequence',()=>{
@@ -116,7 +129,7 @@ test('cancelling, changing training or transiting never bypasses the crew sequen
 
 test('full thrust spends field Δv, coasting keeps speed, holding S brakes through zero',()=>{
   const f=ready(),fuel=f.fuel
-  assert.equal(f.deltaV,28e6)
+  assert.equal(f.deltaV,56e6)
   run(f,1200,'KeyW')
   near(f.localSpeed.z,-impulse(10),1)
   near(f.stopDistance,stopRange(10),5)
@@ -130,7 +143,7 @@ test('full thrust spends field Δv, coasting keeps speed, holding S brakes throu
   near(f.localSpeed.z,0,1)
   near(f.deltaV,reserve-2*impulse(10),.001)
   run(f,120,'KeyS')
-  near(f.localSpeed.z,80000,1)
+  near(f.localSpeed.z,impulse(11)-impulse(10),1)
   assert.equal(f.stopDistance,0)
   assert.equal(f.helm.damage,0)
   assert.equal(f.fuel,fuel)
@@ -146,14 +159,14 @@ test('conventional fuel, fine thrust, gain and partial final field impulse obey 
   assert.equal(f.fuel,propellant)
   near(f.deltaV,exhaust*Math.log((dry+propellant)/dry),1e-9)
   run(f,120,'KeyW')
-  near(propellant-f.fuel,1140000/exhaust*(.18+.82/(3*1.5**2)),1e-6)
+  near(propellant-f.fuel,1824000/exhaust*(.18+.82/(3*1.5**2)),1e-6)
   run(f,120,'KeyW')
-  near(propellant-f.fuel,1140000/exhaust*(2-1.5*.82*2/3),1e-6)
+  near(propellant-f.fuel,1824000/exhaust*(2-1.5*.82*2/3),1e-6)
   assert.equal(f.charge,reserve)
   const g=ready()
   g.helm.step(-1)
   run(g,1080,'KeyW','KeyZ')
-  near(g.helm.acceleration,400,.001)
+  near(g.helm.acceleration,.005*(impulse(9)-impulse(9-stepSize))/stepSize,.001)
   near(g.deltaV,reserve-.005*impulse(9),.001)
   const fine=g.helm.stop(g)
   near(fine.along,.005*stopRange(fine.duration),1e-6)
@@ -174,7 +187,7 @@ test('conventional fuel, fine thrust, gain and partial final field impulse obey 
   assert.equal(g.toggleDrive(),false)
 })
 
-test('armed RCS turns slowly, preserves free rotation and can damp it without braking translation',()=>{
+test('armed coasting restores full RCS, preserves free rotation and can damp it without braking translation',()=>{
   const f=ready(),normal=new Flight(undefined,'heavy')
   normal.startFar()
   normal.started=true
@@ -183,17 +196,17 @@ test('armed RCS turns slowly, preserves free rotation and can damp it without br
   const v=f.relative.length()
   run(f,240,'ArrowLeft')
   const rate=shipState(f).spin.y
-  assert.ok(rate>0&&rate<shipState(normal).spin.y*.2)
+  near(rate,shipState(normal).spin.y,1e-7)
   assert.equal(f.helm.toggle(),false)
   run(f,600,'ArrowLeft')
   const fast=shipState(f).spin.y
-  assert.ok(fast>rate&&fast<.1)
+  assert.ok(fast>rate&&fast<1.51)
   const fuel=f.fuel
   run(f,120)
   near(shipState(f).spin.y,fast,1e-8)
   assert.equal(f.fuel,fuel)
   assert.equal(f.helm.toggle(),true)
-  run(f,480)
+  run(f,720)
   assert.ok(shipState(f).spin.length()<1e-7)
   near(f.relative.length(),v,.1)
   assert.equal(f.helm.damage,0)
@@ -209,12 +222,15 @@ test('opposed controls cancel, combined thrust respects the drive limit and sust
   near(f.helm.acceleration,4400,.001)
   assert.ok(f.burn.y<0&&f.localSpeed.y<0)
   run(f,1,'ShiftLeft')
-  near(f.helm.acceleration,.055*impulse(stepSize)/stepSize,1e-8)
+  near(f.helm.acceleration,sideImpulse(stepSize)/stepSize,1e-8)
   run(f,960,'ShiftLeft')
   assert.ok(f.burn.y>0&&f.localSpeed.y>0)
-  run(f,961,'KeyW','ShiftLeft','KeyD')
+  // At high substep resolution the newly fired axial coil and already
+  // open side valve together would exceed the shared instantaneous cap.
+  f.helm.advance(f,new Set(['KeyW','ShiftLeft','KeyD']),stepSize/16)
   near(f.helm.acceleration,fieldThrust,.001)
   assert.ok(f.burn.x>0&&f.burn.y>0&&f.burn.z<0)
+  run(f,961,'KeyW','ShiftLeft','KeyD')
   run(f,1200,'ShiftLeft','KeyD')
   assert.equal(f.result,'breakup')
 })
@@ -276,7 +292,7 @@ test('a remote trial has no station hangar and heavy dock clearance is measured 
   assert.ok(f.selectHull('keel'))
   assert.ok(f.undock())
   assert.equal(f.hull,'keel')
-  assert.equal(f.fuel,2400)
+  assert.equal(f.fuel,3600)
   f.reset()
   f.selectHull('heavy')
   f.p.set(0,0,23)
@@ -318,16 +334,16 @@ test('the field stop projection includes coasting on the other axes, fine thrust
   f.v.set(4400,-2200,-160000)
   for(const gain of [1,.01]){
     f.helm.fine=gain<1
-    const p=brakingPlan(f),side=gain*.055
+    const p=brakingPlan(f)
     assert.deepEqual(p.steps.map(s=>s.key),['S','A','Shift'])
     const [z,x,y]=p.steps.map(s=>s.duration)
     near(impulse(z)*gain,160000,1e-6)
-    near(impulse(x)*side,4400,1e-6)
-    near(impulse(y)*side,2200,1e-6)
+    near(sideImpulse(x)*gain,4400,1e-6)
+    near(sideImpulse(y)*gain,2200,1e-6)
     near(p.seconds,z+x+y,1e-9)
     const distance=Math.hypot(stopRange(z)*gain,
-      4400*z+stopRange(x)*side,2200*(z+x)+stopRange(y)*side)
-    near(p.distance,distance,1e-8)
+      4400*z+sideRange(x)*gain,2200*(z+x)+sideRange(y)*gain)
+    near(p.distance,distance,1e-6)
   }
   f.v.negate()
   assert.deepEqual(brakingPlan(f).steps.map(s=>s.key),['W','D','Ctrl'])
@@ -342,7 +358,7 @@ test('conventional stop estimate matches a hand-flown S burn as propellant mass 
   f.v.z=-18
   const plan=brakingPlan(f)
   const spent=(dry+propellant)*-Math.expm1(-18/exhaust)
-  near(plan.seconds,spent*exhaust/810000+1.5*.82*2/3,1e-8)
+  near(plan.seconds,spent*exhaust/1296000+1.5*.82*2/3,1e-8)
   const controls=new Set(['KeyS'])
   // Resolve the curved acceleration profile with a fine midpoint integral.
   const step=stepSize/16
@@ -386,6 +402,45 @@ test('a held field brake carries its existing thrust into the time and distance 
   near(reserve-f.charge,impulse(10),1e-5)
 })
 
+test('all four crewed field drives pass 100 km/s within one second, then accelerate more gently',()=>{
+  for(const hull of ['heavy','tower','cargo','halo']){
+    const f=new Flight(undefined,hull)
+    f.body='sun'
+    f.cruise=true
+    const controls=new Set(['KeyW'])
+    let previous=fieldThrust
+    for(let tick=1;tick<=1200;tick++){
+      const a=f.helm.advance(f,controls,stepSize)
+      f.v.addScaledVector(a,stepSize)
+      assert.ok(a.z<0&&-a.z<previous)
+      previous=-a.z
+      if(tick===60)near(-f.v.z,55307,1)
+      if(tick===113)assert.ok(-f.v.z>100000)
+      if(tick===120)near(-f.v.z,106149,1)
+      if(tick===1200)near(-f.v.z,915740,1)
+    }
+    near(reserve-f.charge,-f.v.z,1e-5)
+    assert.equal(f.helm.damage,0)
+  }
+})
+
+test('the brake projection crosses from logarithmic response into continuous power without a jump',()=>{
+  const f=new Flight(undefined,'heavy')
+  f.body='sun'
+  f.cruise=true
+  f.v.z=-impulse(180)
+  const controls=new Set(['KeyS'])
+  let t=0
+  for(const end of [0,.1,80,143.99,144,144.01,160,180]){
+    if(end>t)f.v.addScaledVector(f.helm.advance(f,controls,end-t),end-t)
+    const plan=f.helm.stop(f)
+    near(plan.duration,180-end,1e-7)
+    near(plan.along,stopRange(180)-stopRange(end)-end*(impulse(180)-impulse(end)),1e-5)
+    t=end
+  }
+  near(f.v.z,0,1e-7)
+})
+
 test('the same tap and long burn give equal impulses across physics substeps and irregular time steps',()=>{
   const forward=new Set(['KeyW'])
   for(const hull of ['heavy','tower','cargo','halo']){
@@ -404,7 +459,7 @@ test('the same tap and long burn give equal impulses across physics substeps and
         near(f.v.z,-impulse(end),1e-6)
         near(reserve-f.charge,impulse(end),1e-5)
       }
-      near(f.helm.acceleration,fieldThrust,1e-6)
+      assert.ok(f.helm.acceleration>rating(10)&&f.helm.acceleration<rating(9.5))
       assert.equal(f.fuel,f.tank)
     }
   }
@@ -428,18 +483,19 @@ test('a release, opposed inputs and direct reversal restart only the affected th
   near(f.helm.acceleration,impulse(stepSize)/stepSize,1e-7)
   run(f,479,'KeyW')
   run(f,1,'KeyW','KeyD')
-  near(f.burn.x*fieldThrust/2.6,.055*impulse(stepSize)/stepSize,1e-7)
+  near(f.burn.x*fieldThrust/2.6,sideImpulse(stepSize)/stepSize,1e-7)
   near(-f.burn.z*fieldThrust/2.6,(impulse(4+stepSize)-impulse(4))/stepSize,1e-6)
   run(f,1,'KeyS')
   assert.ok(f.burn.z>0)
   near(f.helm.acceleration,impulse(stepSize)/stepSize,1e-7)
 })
 
-test('spooling preserves the maximum field delta-v and cannot spend more than the remaining charge',()=>{
+test('continuous power preserves the maximum field delta-v and cannot spend more than the remaining charge',()=>{
   const f=new Flight(undefined,'heavy'),forward=new Set(['KeyW'])
   f.body='sun'
   f.cruise=true
-  for(let i=0;i<358;i++){
+  const untilEmpty=Math.ceil(144+(reserve-impulse(144))/rating(144))
+  for(let i=0;i<=untilEmpty;i++){
     const a=f.helm.advance(f,forward,1)
     f.v.add(a)
     assert.ok(f.charge>=0)
@@ -454,7 +510,7 @@ test('a held lateral key interlocks the field, while Q and E command opposite ro
   const f=new Flight(undefined,'heavy')
   f.startFar()
   f.toggleDrive()
-  run(f,130*120-1)
+  run(f,150*120-1)
   run(f,1,'KeyD')
   assert.ok(f.cruise&&f.helm.interlock)
   assert.equal(f.power,0)
